@@ -243,7 +243,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--line);background:#fafaf7}
  * ============================================================ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbxD6a8kvXkwiAVIIw-bLjjna5-B4mlFgqWgAepS9cwG8PRtumLAPG9iumpFIlqhjAo3/exec';                 // مثال: https://script.google.com/macros/s/AKfycb.../exec
 const COMPANY_NAME = 'مجموعة النخبة';
-const APP_VERSION = '1.7';          // رقم نسخة الموقع — بيزيد مع كل تحديث
+const APP_VERSION = '1.9';          // رقم نسخة الموقع — بيزيد مع كل تحديث
 const GITHUB_REPO = 'karimata0100-glitch/Nokhba';   // المستودع اللي الموقع مرفوع عليه (للتحديث من جوه الموقع)
 const COMPANY_SUB = 'للمقاولات والتصميمات المعمارية والإنشائية';
 const COMPANY_EN = 'MK Construction Group';
@@ -550,7 +550,8 @@ function projectSummary(pid, f = {}) {
   const purchases = by('ClientPurchases');
   const pending = purchases.filter(r => r.status !== 'collected');
   const labor = by('Labor'), concrete = by('Concrete'), daily = by('DailyExpenses'), fixed = by('FixedExpenses'), tools = by('ToolsAndWood');
-  const agreed = n(p.agreedAmount);
+  const baseAgreed = n(p.agreedAmount), extra = n(p.extraAmount);
+  const agreed = r2(baseAgreed + extra);   // المتفق عليه = العقد الأصلي + الإضافات
   const paid = sum(payments, 'amount');
   const pendingPurchases = sum(pending, 'cost');
   const costs = {
@@ -559,7 +560,7 @@ function projectSummary(pid, f = {}) {
   };
   const totalCosts = r2(costs.labor + costs.concrete + costs.daily + costs.fixed + costs.tools);
   return {
-    p, agreed, paid, payments, purchases, pending, pendingPurchases,
+    p, agreed, baseAgreed, extra, paid, payments, purchases, pending, pendingPurchases,
     collectedPurchases: sum(purchases.filter(r => r.status === 'collected'), 'cost'),
     remaining: r2(agreed + pendingPurchases - paid),
     labor, concrete, daily, fixed, tools, costs, totalCosts,
@@ -613,14 +614,14 @@ const SECTIONS = {
       { k: 'name', label: 'المشروع', fmt: r => `<b>${esc(r.name)}</b><div class="small muted">${esc(r.location)}</div>` },
       { k: 'client', label: 'العميل', fmt: r => `${esc(r.client)}<div class="small muted">${esc(r.clientPhone)}</div>` },
       { k: 'contractType', label: 'طريقة الاتفاق', fmt: r => esc(CONTRACT_TYPES[r.contractType] || '') + contractDetail(r) },
-      { k: 'agreedAmount', label: 'المتفق عليه', money: true },
+      { k: 'agreedAmount', label: 'المتفق عليه', fmt: r => money(n(r.agreedAmount) + n(r.extraAmount), false) + (n(r.extraAmount) ? `<div class="small muted">العقد ${money(r.agreedAmount, false)} ${n(r.extraAmount) > 0 ? '+' : '−'} إضافات ${money(Math.abs(n(r.extraAmount)), false)}</div>` : ''), cls: 'num' },
       { k: 'paid', label: 'المستلم', fmt: r => money(projectSummary(r.id).paid, false), cls: 'num good' },
       { k: 'rem', label: 'المتبقي عند العميل', fmt: r => money(projectSummary(r.id).remaining, false), cls: 'num warn' },
       { k: 'startDate', label: 'البدء', fmt: r => dateAr(r.startDate) },
       { k: 'progress', label: 'نسبة الإنجاز', fmt: r => progBar(projectProgress(r.id)) },
       { k: 'status', label: 'الحالة', fmt: r => `<span class="badge ${r.status === 'منتهي' ? '' : 'g'}">${esc(r.status)}</span>` }
     ],
-    extraActions: r => `<button class="link" onclick="openProjectPrint('${r.id}')">🖨 طباعة</button><button class="link" onclick="printStatement('${r.id}')">كشف حساب</button><button class="link" onclick="printCertificate('${r.id}')">📄 مستخلص</button><button class="link" onclick="openClientLink('${r.id}')">🔗 رابط العميل</button><button class="link" onclick="openWhatsApp('${r.id}')">📤 تحديث للعميل</button>${isArchived(r) ? `<button class="link" onclick="archiveProject('${r.id}', false)">↩ استرجاع من الأرشيف</button>` : `<button class="link" onclick="archiveProject('${r.id}', true)">📦 أرشفة</button>`}<button class="link red" onclick="openDeleteProject('${r.id}')">🗑 مسح نهائي</button>`,
+    extraActions: r => `<button class="link" onclick="openProjectPrint('${r.id}')">🖨 طباعة</button><button class="link" onclick="printStatement('${r.id}')">كشف حساب</button><button class="link" onclick="openExtras('${r.id}')">➕ إضافة على العقد</button><button class="link" onclick="printCertificate('${r.id}')">📄 مستخلص</button><button class="link" onclick="openClientLink('${r.id}')">🔗 رابط العميل</button><button class="link" onclick="openWhatsApp('${r.id}')">📤 تحديث للعميل</button>${isArchived(r) ? `<button class="link" onclick="archiveProject('${r.id}', false)">↩ استرجاع من الأرشيف</button>` : `<button class="link" onclick="archiveProject('${r.id}', true)">📦 أرشفة</button>`}<button class="link red" onclick="openDeleteProject('${r.id}')">🗑 مسح نهائي</button>`,
     noProjectFilter: true, noDateFilter: true,
     top: f => { const n = DB.Projects.filter(isArchived).length; return n || f.archive ? `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;${f.archive ? 'background:#fdf6e3' : ''}">
       <span>${f.archive ? `📦 <b>الأرشيف</b> — ${n} مشروع. بياناتهم محفوظة ومش بيظهروا في الشاشات اليومية ولا للموظفين.` : `<span class="muted small">فيه ${n} مشروع في الأرشيف</span>`}</span>
@@ -2058,6 +2059,11 @@ function stagesBlock(f) {
   const grand = r2(rows.reduce((a, x) => a + x.c.total, 0) + none.total);
   const t = k => r2(rows.reduce((a, x) => a + x.c[k], 0) + none[k]);
   const sel = f.stage && stages.find(s => s.id === f.stage) ? f.stage : '';
+  const stActs = (s, i, len) => `<td class="row-actions" onclick="event.stopPropagation()">
+      <button class="link gray" title="لفوق" ${i === 0 ? 'disabled style="opacity:.3"' : ''} onclick="moveStage('${s.id}',-1)">▲</button>
+      <button class="link gray" title="لتحت" ${i === len - 1 ? 'disabled style="opacity:.3"' : ''} onclick="moveStage('${s.id}',1)">▼</button>
+      <button class="link" onclick="openForm('stages','${s.id}')">تعديل</button>
+      <button class="link red" onclick="deleteStage('${s.id}')">حذف</button></td>`;
   const line = (label, c, extra = '', id = '') => `<tr ${id ? `style="cursor:pointer${sel === id ? ';background:var(--pri-l)' : ''}" onclick="getF('stages').stage='${id}';render()"` : ''}>
     <td>${label}</td><td class="num">${money(c.labor, false)}</td><td class="num">${money(c.concrete, false)}${c.volume ? `<div class="small muted">${qtyf(c.volume)} م³</div>` : ''}</td>
     <td class="num">${money(c.daily, false)}</td><td class="num">${money(c.tools, false)}</td><td class="num"><b>${money(c.total, false)}</b></td>
@@ -2069,13 +2075,13 @@ function stagesBlock(f) {
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
       <div><h3 style="margin:0">تكلفة مراحل «${esc(projName(f.projectId))}» — الإجمالي ${money(grand)}</h3>
         ${stages.length ? `<div style="margin-top:8px;max-width:340px"><span class="small muted">نسبة إنجاز المشروع</span>${progBar(projectProgress(f.projectId), true)}</div>` : ''}</div>
-      <div style="display:flex;gap:6px">${tmplBtn}<button class="btn sec" onclick="printStages('${f.projectId}')">طباعة</button></div></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">${tmplBtn}${stages.length > 1 ? `<button class="btn sec" onclick="openReorder('${f.projectId}')">↕ ترتيب المراحل</button>` : ''}<button class="btn sec" onclick="printStages('${f.projectId}')">طباعة</button></div></div>
     ${stages.length ? '' : '<div class="alert a">لا توجد مراحل لهذا المشروع — اضغط «إضافة مراحل المشروع» واكتب كل مرحلة وتمنها والمتوقع صرفه.</div>'}
     <div class="tbl-wrap"><table>
-      <thead><tr><th>المرحلة</th><th>عمالة</th><th>صبة</th><th>نثريات</th><th>عدة وأخشاب</th><th>الإجمالي</th><th>تكلفة م³</th><th>النسبة</th><th>الإنجاز</th><th>قيمة المرحلة</th><th>المتوقع</th><th>فرق المتوقع</th><th>الربح</th><th>الحالة</th></tr></thead>
-      <tbody>${rows.map(({ s, c }) => line(`<b>${n(s.order)}. ${esc(s.name)}</b>`, c, budgetCells(s), s.id)).join('')}
-      ${none.total ? line('<span class="warn">مصروفات بدون مرحلة</span>', none, '<td></td><td></td><td></td><td></td><td></td><td></td>', '') : ''}</tbody>
-      <tfoot><tr><td>الإجمالي</td><td class="num">${money(t('labor'), false)}</td><td class="num">${money(t('concrete'), false)}</td><td class="num">${money(t('daily'), false)}</td><td class="num">${money(t('tools'), false)}</td><td class="num">${money(grand, false)}</td><td></td><td></td><td>${progBar(projectProgress(f.projectId))}</td><td class="num">${money(totPrice, false)}</td><td class="num">${money(totBudget, false)}</td><td class="num ${totBudget && grand > totBudget ? 'bad' : 'good'}">${totBudget ? money(totBudget - grand, false) : ''}</td><td class="num ${totPrice && grand > totPrice ? 'bad' : 'good'}">${totPrice ? money(totPrice - grand, false) : ''}</td><td></td></tr></tfoot>
+      <thead><tr><th>المرحلة</th><th>عمالة</th><th>صبة</th><th>نثريات</th><th>عدة وأخشاب</th><th>الإجمالي</th><th>تكلفة م³</th><th>النسبة</th><th>الإنجاز</th><th>قيمة المرحلة</th><th>المتوقع</th><th>فرق المتوقع</th><th>الربح</th><th>الحالة</th><th></th></tr></thead>
+      <tbody>${rows.map(({ s, c }, i) => line(`<b>${i + 1}. ${esc(s.name)}</b>`, c, budgetCells(s) + stActs(s, i, rows.length), s.id)).join('')}
+      ${none.total ? line('<span class="warn">مصروفات بدون مرحلة</span>', none, '<td></td><td></td><td></td><td></td><td></td><td></td><td></td>', '') : ''}</tbody>
+      <tfoot><tr><td>الإجمالي</td><td class="num">${money(t('labor'), false)}</td><td class="num">${money(t('concrete'), false)}</td><td class="num">${money(t('daily'), false)}</td><td class="num">${money(t('tools'), false)}</td><td class="num">${money(grand, false)}</td><td></td><td></td><td>${progBar(projectProgress(f.projectId))}</td><td class="num">${money(totPrice, false)}</td><td class="num">${money(totBudget, false)}</td><td class="num ${totBudget && grand > totBudget ? 'bad' : 'good'}">${totBudget ? money(totBudget - grand, false) : ''}</td><td class="num ${totPrice && grand > totPrice ? 'bad' : 'good'}">${totPrice ? money(totPrice - grand, false) : ''}</td><td></td><td></td></tr></tfoot>
     </table></div>
     <p class="small muted">الربح = قيمة المرحلة − المصروف الفعلي. اضغط على أي مرحلة لعرض تفاصيلها. المصروفات الثابتة (المرتبات والإيجار) لا تُوزّع على المراحل.</p>
   </div>${sel ? stageDetail(stages.find(s => s.id === sel)) : ''}`;
@@ -2473,7 +2479,9 @@ function printStatement(pid) {
     ${collected.length ? `<p>للعلم: مشتريات سبق تحصيلها وتسويتها بقيمة ${money(s.collectedPurchases)} (${collected.length} بند) — غير داخلة في الحساب.</p>` : ''}
     <h4>ثالثاً: ملخص الحساب</h4>
     <table style="width:60%"><tbody>
-      <tr><td>المبلغ المتفق عليه</td><td class="num">${money(s.agreed)}</td></tr>
+      ${s.extra ? `<tr><td>قيمة العقد الأصلي</td><td class="num">${money(s.baseAgreed)}</td></tr>
+      ${projExtras(p).map(x => `<tr><td>${n(x.amount) >= 0 ? '+' : '−'} ${esc(x.desc)} <span class="small">(${dateAr(x.date)})</span></td><td class="num">${money(Math.abs(n(x.amount)))}</td></tr>`).join('')}` : ''}
+      <tr><td>${s.extra ? '= إجمالي المتفق عليه بعد الإضافات' : 'المبلغ المتفق عليه'}</td><td class="num">${money(s.agreed)}</td></tr>
       <tr><td>+ مشتريات لحساب العميل لم تُحصّل</td><td class="num">${money(s.pendingPurchases)}</td></tr>
       <tr><td>− إجمالي الدفعات المستلمة</td><td class="num">${money(s.paid)}</td></tr>
       <tr class="tot"><td>= صافي المتبقي عند العميل</td><td class="num">${money(s.remaining)}</td></tr>
@@ -2844,6 +2852,11 @@ function demoPost(b) {
   }
   let out;
   if (b.action === 'setup') return { ok: true, version: 'تجريبي' };
+  if (b.action === 'moveStageRecords') {
+    let moved = 0; STAGE_SHEETS.forEach(sh => (db[sh] || []).forEach(r => { if (r.stageId === b.from) { r.stageId = b.to || ''; moved++; } }));
+    lsSet('demoDB4', db); return { moved };
+  }
+  if (b.action === 'reorderStages') { b.order.forEach((id, i) => { const s = db.Stages.find(x => x.id === id); if (s) s.order = i + 1; }); lsSet('demoDB4', db); return { ok: true }; }
   if (b.action === 'deleteProject') {
     const p = db.Projects.find(x => x.id === b.id); if (!p) throw new Error('المشروع مش موجود');
     const ids = new Set();
@@ -2882,7 +2895,7 @@ function demoPost(b) {
   }
   else if (b.action === 'update') { const i = db[b.sheet].findIndex(r => r.id === b.id); if (i < 0) throw new Error('السجل غير موجود'); out = db[b.sheet][i] = { ...db[b.sheet][i], ...b.data, updatedAt: now }; }
   else if (b.action === 'delete') {
-    if (b.sheet === 'Stages' && ['MaterialsGuide', 'Labor', 'Concrete', 'DailyExpenses', 'ToolsAndWood'].some(s => db[s].some(r => r.stageId === b.id))) throw new Error('لا يمكن حذف مرحلة عليها مصروفات مسجلة — انقل المصروفات لمرحلة أخرى أولاً');
+    if (b.sheet === 'Stages' && STAGE_SHEETS.some(s => db[s].some(r => r.stageId === b.id))) throw new Error('لا يمكن حذف مرحلة عليها مصروفات مسجلة — انقل المصروفات لمرحلة أخرى أولاً');
     if (b.sheet === 'Projects' && SHEET_NAMES.some(s => s !== 'Projects' && db[s].some(r => r.projectId === b.id))) throw new Error('لا يمكن حذف مشروع عليه حركات مسجلة — غيّر حالته إلى منتهي');
     db[b.sheet] = db[b.sheet].filter(r => r.id !== b.id); out = { id: b.id, deleted: true };
   }
@@ -3022,6 +3035,140 @@ function demoSeedBase() {
 }
 
 
+
+
+
+/* ============================================================
+ *  ترتيب / حذف المراحل
+ * ============================================================ */
+const STAGE_SHEETS = ['MaterialsGuide', 'Labor', 'Concrete', 'DailyExpenses', 'ToolsAndWood', 'DailyReports'];
+async function saveStageOrder(ids) {
+  busy(true);
+  try {
+    await apiPost({ action: 'reorderStages', order: ids });
+    ids.forEach((id, i) => { const s = DB.Stages.find(x => x.id === id); if (s) s.order = i + 1; });
+    render();
+  } catch (e) { toast(e.message, true); } finally { busy(false); }
+}
+function moveStage(id, dir) {
+  const s = DB.Stages.find(x => x.id === id); if (!s) return;
+  const ids = stagesOf(s.projectId).map(x => x.id), i = ids.indexOf(id), j = i + dir;
+  if (j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  saveStageOrder(ids);
+}
+let REORDER = [];
+function openReorder(pid) {
+  REORDER = stagesOf(pid).map(x => x.id);
+  drawReorder(pid);
+}
+function drawReorder(pid) {
+  $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this)$('#modal-root').innerHTML=''"><div class="modal" style="max-width:480px"><div class="mh"><h3>↕ ترتيب مراحل «${esc(projName(pid))}»</h3><button class="link gray" onclick="$('#modal-root').innerHTML=''">✕</button></div>
+    <div class="mb"><p class="small muted">حرّك كل مرحلة لفوق أو لتحت، وبعدين دوس حفظ.</p>
+      ${REORDER.map((id, i) => `<div style="display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;margin-bottom:6px;background:#fff">
+        <b style="min-width:26px;color:var(--pri-d)">${i + 1}.</b><span style="flex:1">${esc(stageName(id))}</span>
+        <button class="btn sec sm" ${i === 0 ? 'disabled' : ''} onclick="REORDER.splice(${i - 1},2,REORDER[${i}],REORDER[${i - 1}]);drawReorder('${pid}')">▲</button>
+        <button class="btn sec sm" ${i === REORDER.length - 1 ? 'disabled' : ''} onclick="REORDER.splice(${i},2,REORDER[${i + 1}],REORDER[${i}]);drawReorder('${pid}')">▼</button></div>`).join('')}
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px"><button class="btn sec" onclick="$('#modal-root').innerHTML=''">إلغاء</button><button class="btn" onclick="$('#modal-root').innerHTML='';saveStageOrder(REORDER.slice())">حفظ الترتيب</button></div>
+    </div></div></div>`;
+}
+function deleteStage(id) {
+  const s = DB.Stages.find(x => x.id === id); if (!s) return;
+  const used = STAGE_SHEETS.reduce((a, sh) => a + (DB[sh] || []).filter(r => r.stageId === id).length, 0);
+  if (!used) {
+    if (!confirm(`حذف مرحلة «${s.name}»؟`)) return;
+    busy(true, 'جارِ الحذف...');
+    apiPost({ action: 'delete', sheet: 'Stages', id })
+      .then(() => { DB.Stages = DB.Stages.filter(x => x.id !== id); if (getF('stages').stage === id) getF('stages').stage = ''; toast('اتحذفت المرحلة'); busy(false); renumberAfterDelete(s.projectId); })
+      .catch(e => { busy(false); toast(e.message, true); });
+    return;
+  }
+  const others = stagesOf(s.projectId).filter(x => x.id !== id);
+  $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this)$('#modal-root').innerHTML=''"><div class="modal" style="max-width:460px"><div class="mh"><h3>حذف مرحلة «${esc(s.name)}»</h3><button class="link gray" onclick="$('#modal-root').innerHTML=''">✕</button></div>
+    <div class="mb"><div class="alert a">المرحلة دي عليها <b>${used}</b> حركة (يوميات / صبات / نثريات / تقارير...). الحركات <b>مش هتتمسح</b> — هتتنقل للمرحلة اللي تختارها.</div>
+      <label class="f full"><span>انقل الحركات إلى</span><select id="mv-to">${others.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}<option value="">بدون مرحلة</option></select></label>
+      <div id="form-err"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px"><button class="btn sec" onclick="$('#modal-root').innerHTML=''">إلغاء</button>
+        <button class="btn" style="background:var(--red);border-color:var(--red)" onclick="moveAndDeleteStage('${id}')">نقل الحركات وحذف المرحلة</button></div>
+    </div></div></div>`;
+}
+async function moveAndDeleteStage(id) {
+  const to = $('#mv-to').value, s = DB.Stages.find(x => x.id === id);
+  busy(true, 'جارِ النقل...');
+  try {
+    await apiPost({ action: 'moveStageRecords', from: id, to });
+    STAGE_SHEETS.forEach(sh => (DB[sh] || []).forEach(r => { if (r.stageId === id) r.stageId = to; }));
+    await apiPost({ action: 'delete', sheet: 'Stages', id });
+    DB.Stages = DB.Stages.filter(x => x.id !== id);
+    if (getF('stages').stage === id) getF('stages').stage = '';
+    $('#modal-root').innerHTML = ''; toast('اتنقلت الحركات واتحذفت المرحلة');
+  } catch (e) { $('#form-err').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; } finally { busy(false); }
+  renumberAfterDelete(s.projectId);
+}
+/** بعد الحذف: إعادة ترقيم المراحل 1، 2، 3 ... */
+function renumberAfterDelete(pid) {
+  const ids = stagesOf(pid).map(x => x.id);
+  if (ids.some((id, i) => n(DB.Stages.find(x => x.id === id).order) !== i + 1)) saveStageOrder(ids); else render();
+}
+
+/* ============================================================
+ *  إضافات على العقد (فلوس زيادة أو مرحلة جديدة للعميل)
+ * ============================================================ */
+const projExtras = p => { try { return JSON.parse((p && p.extras) || '[]'); } catch { return []; } };
+function openExtras(pid) {
+  const p = DB.Projects.find(x => x.id === pid); if (!p) return;
+  const list = projExtras(p), s = projectSummary(pid);
+  $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this)$('#modal-root').innerHTML=''"><div class="modal" style="max-width:560px"><div class="mh"><h3>➕ إضافات على عقد «${esc(p.name)}»</h3><button class="link gray" onclick="$('#modal-root').innerHTML=''">✕</button></div>
+    <div class="mb">
+      <div class="kpis" style="grid-template-columns:repeat(3,1fr);margin-bottom:12px">
+        <div class="kpi"><div class="l">العقد الأصلي</div><div class="v num" style="font-size:16px">${money(s.baseAgreed)}</div></div>
+        <div class="kpi"><div class="l">الإضافات</div><div class="v num" style="font-size:16px">${money(s.extra)}</div></div>
+        <div class="kpi"><div class="l">الإجمالي الحالي</div><div class="v num" style="font-size:16px">${money(s.agreed)}</div></div></div>
+      ${list.length ? `<div class="tbl-wrap" style="margin-bottom:12px"><table><thead><tr><th>التاريخ</th><th>البيان</th><th>المبلغ</th><th></th></tr></thead><tbody>
+        ${list.map((x, i) => `<tr><td>${dateAr(x.date)}</td><td>${esc(x.desc)}${x.stageId ? ' <span class="badge g">مرحلة</span>' : ''}</td><td class="num ${n(x.amount) < 0 ? 'bad' : 'good'}">${money(x.amount, false)}</td><td class="row-actions"><button class="link red" onclick="removeExtra('${pid}',${i})">مسح</button></td></tr>`).join('')}
+      </tbody></table></div>` : ''}
+      <div class="form">
+        <div class="full" style="font-weight:700;color:var(--pri-d)">إضافة جديدة</div>
+        <label class="f"><span>التاريخ</span><input id="ex-date" type="date" value="${today()}"></label>
+        <label class="f"><span>النوع</span><select id="ex-kind" onchange="$('#ex-stage-box').style.display=this.value==='stage'?'':'none';$('#ex-sign').style.display=this.value==='stage'?'none':''">
+          <option value="stage">مرحلة / شغل جديد للعميل</option><option value="money">فلوس زيادة على العقد (من غير مرحلة)</option></select></label>
+        <label class="f full"><span>البيان *</span><input id="ex-desc" placeholder="مثال: دور إضافي / غرفة سطح / تعديل الواجهة / زيادة أسعار"></label>
+        <label class="f"><span>المبلغ على العميل *</span><input id="ex-amt" type="number" inputmode="decimal"></label>
+        <label class="f" id="ex-sign" style="display:none"><span>زيادة ولا خصم؟</span><select id="ex-neg"><option value="">زيادة (+)</option><option value="1">خصم من العقد (−)</option></select></label>
+        <div class="full" id="ex-stage-box"><div class="form">
+          <label class="f"><span>المتوقع صرفه على المرحلة</span><input id="ex-budget" type="number" inputmode="decimal"></label>
+          <div class="f small muted" style="align-self:end">هتتضاف في «مراحل التنفيذ» بقيمتها، وتظهر في المستخلص وصفحة العميل.</div></div></div>
+        <div id="form-err" class="full"></div>
+        <div class="full" style="display:flex;justify-content:flex-end;gap:8px"><button class="btn sec" onclick="$('#modal-root').innerHTML=''">إغلاق</button><button class="btn" onclick="saveExtra('${pid}')">حفظ الإضافة</button></div>
+      </div>
+      <p class="small muted" style="margin-top:10px">💡 لتعديل بيانات المشروع نفسها (الاسم، العميل، طريقة الاتفاق، المبلغ الأصلي) استخدم زرار «تعديل».</p>
+    </div></div></div>`;
+}
+async function saveExtra(pid) {
+  const p = DB.Projects.find(x => x.id === pid);
+  const kind = $('#ex-kind').value, desc = $('#ex-desc').value.trim();
+  let amount = n($('#ex-amt').value);
+  if (!desc) { $('#form-err').innerHTML = '<div class="err">اكتب البيان</div>'; return; }
+  if (!amount) { $('#form-err').innerHTML = '<div class="err">اكتب المبلغ</div>'; return; }
+  amount = Math.abs(amount) * (kind === 'money' && $('#ex-neg').value ? -1 : 1);
+  try {
+    let stageId = '';
+    if (kind === 'stage') {
+      const order = Math.max(0, ...stagesOf(pid).map(x => n(x.order))) + 1;
+      const st = await saveRecord('Stages', { projectId: pid, order, name: desc, price: amount, budget: n($('#ex-budget').value), status: 'لم تبدأ', notes: 'إضافة على العقد' }, null, true);
+      stageId = st.id;
+    }
+    const list = projExtras(p); list.push({ date: $('#ex-date').value || today(), desc, amount, stageId });
+    await saveRecord('Projects', { extras: JSON.stringify(list), extraAmount: r2(list.reduce((a, x) => a + n(x.amount), 0)) }, pid);
+    toast('اتضافت ✓'); render(); openExtras(pid);
+  } catch (e) { $('#form-err').innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+async function removeExtra(pid, i) {
+  const p = DB.Projects.find(x => x.id === pid), list = projExtras(p), x = list[i];
+  if (!x || !confirm(`مسح «${x.desc}» من الإضافات؟${x.stageId ? '\n\n(المرحلة اللي اتعملت معاها هتفضل في «مراحل التنفيذ» — امسحها من هناك لو عايز)' : ''}`)) return;
+  list.splice(i, 1);
+  try { await saveRecord('Projects', { extras: JSON.stringify(list), extraAmount: r2(list.reduce((a, y) => a + n(y.amount), 0)) }, pid); render(); openExtras(pid); } catch (e) { toast(e.message, true); }
+}
 
 /* ============================================================
  *  أرشفة / مسح مشروع نهائياً
