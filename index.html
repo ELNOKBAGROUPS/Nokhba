@@ -100,6 +100,8 @@ tfoot td{font-weight:700;border-top:2px solid var(--line);background:#fafaf7}
 .bar{height:7px;background:var(--soft);border-radius:99px;overflow:hidden;min-width:70px}
 .bar i{display:block;height:100%;background:var(--pri);border-radius:99px}
 .ph-box{display:flex;flex-wrap:wrap;gap:8px}
+.ppl-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) auto;gap:6px;margin-bottom:6px;align-items:center}
+.ppl-h{font-size:11px;color:var(--muted);margin-bottom:2px}
 .ph-th{position:relative;width:86px;height:86px;border-radius:10px;overflow:hidden;border:1px solid var(--line)}
 .ph-th img{width:100%;height:100%;object-fit:cover;cursor:zoom-in}
 .ph-th button{position:absolute;top:3px;left:3px;border:0;background:rgba(0,0,0,.65);color:#fff;border-radius:99px;width:22px;height:22px;cursor:pointer;font-size:12px}
@@ -243,7 +245,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--line);background:#fafaf7}
  * ============================================================ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbxD6a8kvXkwiAVIIw-bLjjna5-B4mlFgqWgAepS9cwG8PRtumLAPG9iumpFIlqhjAo3/exec';                 // مثال: https://script.google.com/macros/s/AKfycb.../exec
 const COMPANY_NAME = 'مجموعة النخبة';
-const APP_VERSION = '1.9';          // رقم نسخة الموقع — بيزيد مع كل تحديث
+const APP_VERSION = '2.0';          // رقم نسخة الموقع — بيزيد مع كل تحديث
 const GITHUB_REPO = 'karimata0100-glitch/Nokhba';   // المستودع اللي الموقع مرفوع عليه (للتحديث من جوه الموقع)
 const COMPANY_SUB = 'للمقاولات والتصميمات المعمارية والإنشائية';
 const COMPANY_EN = 'MK Construction Group';
@@ -280,7 +282,7 @@ const MATERIALS = {
   'إضافات/مياه': ['لتر', 'م³', 'عبوة']
 };
 const MOVEMENTS = ['وارد', 'مستخدم'];
-const TRADES = ['عامل تنظيف', 'نجار مسلح', 'حداد مسلح', 'مبلط', 'نقاش', 'استورجي', 'نجار موبيليا', 'حداد كريتال', 'بنّاء طوب', 'مبيض محارة', 'عامل تكسير'];
+const TRADES = ['عامل تنظيف', 'عامل / أنفار', 'نجار مسلح', 'حداد مسلح', 'مبلط', 'نقاش', 'استورجي', 'نجار موبيليا', 'حداد كريتال', 'بنّاء طوب', 'مبيض محارة', 'عامل تكسير'];
 const GRADES = ['صنيعي', 'مساعد', 'صبي'];
 const LABOR_PAY = ['يومية', 'مقطوعية (كومندا)', 'مقطوعية دور سقف وأعمدة', 'بالمتر المكعب', 'بالمتر المربع'];
 const KOMANDA = 'كومندا';   // الفئة في سجلات المقطوعية
@@ -448,6 +450,7 @@ async function deleteRecord(sheet, id) {
   try {
     await apiPost({ action: 'delete', sheet, id });
     DB[sheet] = DB[sheet].filter(r => r.id !== id);
+    if (sheet === 'Concrete') DB.Labor = DB.Labor.filter(r => r.concreteId !== id);
     toast('تم الحذف'); render();
   } catch (e) { toast(e.message, true); } finally { busy(false); }
 }
@@ -494,7 +497,7 @@ function calcAgreed(p) {
 /** اليومية = عدد الأفراد × عدد الأيام × الأجر — باقي الطرق = الكمية × السعر */
 /** نموذج يوميات جديد بكل الفئات مرة واحدة */
 const laborMulti = v => v.payType === 'يومية' && !(FORM && FORM.recId);
-const laborMultiTotal = v => r2(GRADES.reduce((a, g, i) => a + n(v['cnt' + i]) * n(v['rate' + i]) * n(v.qty), 0));
+const laborMultiTotal = v => r2(GRADES.reduce((a, g, i) => a + peopleSum(v['ppl' + i]) * n(v.qty), 0));
 function laborTotal(r) { return r.payType === 'مقطوعية (كومندا)' ? r2(n(r.rate)) : r2((r.payType === 'يومية' ? (n(r.workers) || 1) : 1) * n(r.qty) * n(r.rate)); }
 /** أسماء السجل (لو أكتر من اسم مفصولين بفاصلة) */
 const laborNames = r => String(r.workerName || '').split(/[،,]+/).map(x => x.trim()).filter(Boolean);
@@ -503,35 +506,47 @@ const CREW_SYSTEMS = ['مقطوعية', 'يوميات'];
 const CREWS = [
   // [البادئة, عمود التكلفة, الاسم المعروض, التخصص المقابل في اليوميات]
   ['labor', 'equipmentCost', 'الأنفار', 'أنفار الصبة'],
-  ['carp', 'carpentersCost', 'النجارين', 'نجار مسلح'],
-  ['steel', 'steelFixersCost', 'الحدادين', 'حداد مسلح']
+  ['carp', 'carpentersCost', 'النجارين', 'نجار مسلح']
 ];
 const crewActive = (v, prefix) => prefix !== 'labor' || v.method === 'أنفار';
 function crewCost(v, prefix, costKey) {
   // الخلاطة النحلة مقطوعية عليك (رقم مباشر) — البامب على الشركة فمش بيتحسب
   if (!crewActive(v, prefix)) return prefix === 'labor' && v.method === 'خلاطة نحلة' ? n(v[costKey]) : 0;
-  return v[prefix + 'System'] === 'يوميات' ? r2(n(v[prefix + 'Count']) * n(v[prefix + 'Rate'])) : n(v[costKey]);
+  return v[prefix + 'System'] === 'يوميات' ? 0 : n(v[costKey]);   // اليوميات بتتسجل لكل فرد في «اليوميات والعمالة»
 }
 function concreteTotal(r) {
   const formaji = r.method === 'بامب' ? n(r.formajiCost) : 0;   // الفرمجي مقطوعية
-  return r2(CREWS.reduce((a, [p, k]) => a + crewCost(r, p, k), 0) + formaji);
+  return r2(CREWS.reduce((a, [p, k]) => a + crewCost(r, p, k), 0) + formaji + n(r.steelFixersCost));   // الحدادين: سجلات قديمة بس
 }
 /** حقول فرقة: النظام، الاسم، (العدد واليومية) أو مبلغ المقطوعية */
 function crewFields(prefix, costKey, label) {
   const on = v => crewActive(v, prefix);
   const daily = v => on(v) && v[prefix + 'System'] === 'يوميات';
+  const lump = v => on(v) && v[prefix + 'System'] !== 'يوميات';
   return [
     { k: prefix + 'System', label: `نظام ${label}`, type: 'select', options: CREW_SYSTEMS, def: 'مقطوعية', show: on,
       section: v => prefix === 'carp' && v.method === 'بامب' ? 'النجارين الموجودين ساعة الصبة (مع الفرمجي) — ممكن أكتر من نجار' : label },
-    { k: prefix + 'Name', label: 'الاسم', labelFn: v => v[prefix + 'System'] === 'يوميات' ? `أسماء ${label} (اختياري)` : `اسم الريس / المسؤول عن ${label}`, show: on },
-    { k: prefix + 'Count', label: `عدد ${label}`, type: 'number', show: daily },
-    { k: prefix + 'Rate', label: 'اليومية للفرد', type: 'number', show: daily },
-    { k: costKey, label: `تكلفة ${label}`, labelFn: v => v[prefix + 'System'] === 'يوميات' ? `تكلفة ${label} (العدد × اليومية)` : `مبلغ مقطوعية ${label}`,
-      type: 'number', calc: v => daily(v) ? crewCost(v, prefix, costKey) : null, show: on, full: true },
-    F.paid(prefix + 'Paid', `المدفوع لـ${label} (وصله)`, on)
+    { k: prefix + 'Name', label: `اسم الريس / المسؤول عن ${label}`, show: lump },
+    { k: prefix + 'People', label: `${label} — اكتب كل واحد ويوميته ووصله كام`, type: 'people', full: true, show: daily, def: () => [{}],
+      addLabel: prefix === 'carp' ? 'نجار' : 'عامل', existing: v => pourPeopleList(v, prefix) },
+    { k: costKey, label: `مبلغ مقطوعية ${label}`, type: 'number', show: lump, full: true },
+    F.paid(prefix + 'Paid', `المدفوع لـ${label} (وصله)`, lump)
   ];
 }
+/** أفراد الصبة (يوميات) المتسجلين قبل كده — للعرض وقت التعديل */
+const linkedLabor = id => id ? DB.Labor.filter(x => x.concreteId === id) : [];
+const pourTrade = prefix => prefix === 'carp' ? 'نجار مسلح' : 'عامل / أنفار';
+function pourPeopleList(v, prefix) {
+  const rows = FORM && FORM.recId ? linkedLabor(FORM.recId).filter(x => x.trade === pourTrade(prefix)) : [];
+  return rows.length ? `<div class="small muted" style="margin-top:6px">المتسجلين قبل كده (بيتعدّلوا من «اليوميات والعمالة»): ${rows.map(x => `<b>${esc(x.workerName || '—')}</b> ${money(x.total, false)} (وصله ${money(paidVal(x, 'paid', n(x.total)), false)})`).join('، ')}</div>` : '';
+}
+const peopleOf = v => (Array.isArray(v) ? v : []).filter(p => String(p.name || '').trim() || n(p.rate));
+const peopleSum = v => r2(peopleOf(v).reduce((a, p) => a + n(p.rate), 0));
 const crewText = (r, prefix, costKey) => {
+  if (r[prefix + 'System'] === 'يوميات') {
+    const ppl = linkedLabor(r.id).filter(x => x.trade === pourTrade(prefix));
+    return ppl.length ? 'يوميات: ' + ppl.map(x => `${esc(x.workerName || '—')} ${money(x.total, false)}${paidVal(x, 'paid', n(x.total)) < n(x.total) ? ` (وصله ${money(paidVal(x, 'paid', n(x.total)), false)})` : ''}`).join('، ') : '';
+  }
   if (!n(r[costKey])) return '';
   const nm = r[prefix + 'Name'] ? esc(r[prefix + 'Name']) : '';
   return r[prefix + 'System'] === 'يوميات'
@@ -743,10 +758,8 @@ const SECTIONS = {
       { k: 'payType', label: 'طريقة الاتفاق', type: 'select', options: LABOR_PAY, required: true },
       // ---- يوميات (تسجيل جديد): الصنايعية والمساعدين والصبيان مرة واحدة ----
       ...GRADES.flatMap((g, i) => [
-        { k: 'cnt' + i, label: `عدد ال${g === 'صنيعي' ? 'صنايعية' : g === 'مساعد' ? 'مساعدين' : 'صبيان'}`, type: 'number', show: laborMulti, redraw: true,
-          section: `${g === 'صنيعي' ? 'صنايعي' : g}` },
-        { k: 'rate' + i, label: `يومية ال${g === 'صنيعي' ? 'صنايعي' : g} (للفرد)`, type: 'number', show: v => laborMulti(v) && n(v['cnt' + i]) > 0 },
-        { k: 'names' + i, label: 'الأسماء (مفصولة بفاصلة)', full: true, show: v => laborMulti(v) && n(v['cnt' + i]) > 0 }
+        { k: 'ppl' + i, label: `${g === 'صنيعي' ? 'الصنايعية' : g === 'مساعد' ? 'المساعدين' : 'الصبيان'} — كل واحد ويوميته ووصله كام`, type: 'people', full: true, show: laborMulti,
+          def: () => i === 0 ? [{}] : [], addLabel: g === 'صنيعي' ? 'صنايعي' : g, section: g === 'صنيعي' ? 'صنايعي' : g }
       ]),
       // ---- يومية (تعديل سجل واحد) ----
       { k: 'grade', label: 'الفئة', type: 'select', options: GRADES, show: v => v.payType === 'يومية' && !laborMulti(v) },
@@ -760,23 +773,24 @@ const SECTIONS = {
       { k: 'rate', label: 'الأجر / السعر', labelFn: v => v.payType === 'يومية' ? 'اليومية للفرد' : v.payType === 'مقطوعية (كومندا)' ? 'المبلغ المتفق عليه مع الكومندا' : 'السعر للوحدة',
         type: 'number', required: true, show: v => !laborMulti(v) },
       { k: 'total', label: 'الإجمالي', type: 'number', calc: v => laborMulti(v) ? laborMultiTotal(v) : laborTotal(v), full: true },
-      F.paid(), F.paidFrom(), F.due(),
+      F.paid('paid', 'المدفوع (وصله)', v => !laborMulti(v)), F.paidFrom(), F.due(),
       F.notes()],
-    // يوميات جديدة: سجل لكل فئة (صنايعي / مساعد / صبي)
+    // يوميات جديدة: سجل لكل فرد (صنايعي / مساعد / صبي)
     split: v => {
       if (!laborMulti(v)) return null;
-      const base = { ...v }; GRADES.forEach((g, i) => { delete base['cnt' + i]; delete base['rate' + i]; delete base['names' + i]; });
-      const rows = GRADES.map((g, i) => n(v['cnt' + i]) > 0 ? { ...base, grade: g, workers: n(v['cnt' + i]), rate: n(v['rate' + i]), workerName: String(v['names' + i] || '').trim(), workDesc: '' } : null).filter(Boolean);
-      rows.forEach(r => r.total = laborTotal(r));
-      // المدفوع: لو مكتوب، يتوزع على الفئات بالترتيب
-      if (!blank(v.paid)) { let left = n(v.paid); rows.forEach(r => { const x = Math.min(left, r.total); r.paid = r2(x); left = r2(left - x); }); }
-      return rows;
+      const base = { ...v }; GRADES.forEach((g, i) => delete base['ppl' + i]);
+      return GRADES.flatMap((g, i) => peopleOf(v['ppl' + i]).map(pp => {
+        const r = { ...base, grade: g, workers: 1, rate: n(pp.rate), workerName: String(pp.name || '').trim(), workDesc: '' };
+        r.total = laborTotal(r);
+        r.paid = blank(pp.paid) ? '' : n(pp.paid);
+        return r;
+      }));
     },
     validate: v => {
       if (laborMulti(v)) {
-        if (!GRADES.some((g, i) => n(v['cnt' + i]) > 0)) return 'اكتب عدد الصنايعية أو المساعدين أو الصبيان';
-        const miss = GRADES.find((g, i) => n(v['cnt' + i]) > 0 && !n(v['rate' + i]));
-        if (miss) return `اكتب يومية ال${miss}`;
+        if (!GRADES.some((g, i) => peopleOf(v['ppl' + i]).length)) return 'اكتب صنايعي أو مساعد أو صبي واحد على الأقل';
+        const miss = GRADES.find((g, i) => peopleOf(v['ppl' + i]).some(p => !n(p.rate)));
+        if (miss) return `اكتب اليومية لكل ${miss === 'صنيعي' ? 'صنايعي' : miss}`;
       }
       return '';
     },
@@ -797,7 +811,7 @@ const SECTIONS = {
 
   concrete: {
     sheet: 'Concrete', title: 'الصبة والخرسانة', add: 'تسجيل صبة',
-    sub: 'البامب على الشركة الكبرى (معاه فرمجي + نجارين ساعة الصبة) — الخلاطة النحلة عليك مقطوعية — الأنفار والنجارين والحدادين مقطوعية أو يوميات',
+    sub: 'البامب على الشركة الكبرى (معاه فرمجي + نجارين ساعة الصبة) — الخلاطة النحلة عليك مقطوعية — الأنفار والنجارين مقطوعية أو يوميات (كل واحد بيوميته ووصله)',
     fields: [F.project(), F.stage(), F.date(),
       { k: 'element', label: 'البند', type: 'select', options: POUR_ELEMENTS, required: true },
       { k: 'volume', label: 'الكمية (م³)', type: 'number', required: true },
@@ -808,11 +822,12 @@ const SECTIONS = {
       F.paid('equipmentPaid', 'المدفوع لبتوع الخلاطة (وصله)', v => v.method === 'خلاطة نحلة'),
       ...crewFields('labor', 'equipmentCost', 'الأنفار'),
       ...crewFields('carp', 'carpentersCost', 'النجارين'),
-      ...crewFields('steel', 'steelFixersCost', 'الحدادين'),
       { k: 'formajiName', label: 'اسم النجار الفرمجي', show: v => v.method === 'بامب', section: 'النجار الفرمجي — مقطوعية' },
       { k: 'formajiCost', label: 'مبلغ مقطوعية الفرمجي', type: 'number', show: v => v.method === 'بامب' },
       F.paid('formajiPaid', 'المدفوع للفرمجي (وصله)', v => v.method === 'بامب'),
-      { k: 'total', label: 'إجمالي تكلفة الصبة', type: 'number', calc: v => concreteTotal(v), full: true },
+      { k: 'pplTotal', label: 'يوميات الأفراد (بتتسجل لكل واحد في «اليوميات والعمالة»)', type: 'number', calc: v => r2(peopleSum(v.laborPeople) + peopleSum(v.carpPeople)),
+        show: v => CREWS.some(([p]) => crewActive(v, p) && v[p + 'System'] === 'يوميات') },
+      { k: 'total', label: 'إجمالي تكلفة الصبة', labelFn: v => CREWS.some(([p]) => crewActive(v, p) && v[p + 'System'] === 'يوميات') ? 'إجمالي الصبة (من غير يوميات الأفراد)' : 'إجمالي تكلفة الصبة', type: 'number', calc: v => concreteTotal(v), full: true },
       F.paidFrom(), F.due(),
       F.notes()],
     columns: [
@@ -822,10 +837,26 @@ const SECTIONS = {
       { k: 'volume', label: 'م³', fmt: r => qtyf(r.volume), cls: 'num', total: true, totalFmt: qtyf },
       { k: 'method', label: 'الطريقة', fmt: r => `<span class="badge ${r.method === 'بامب' ? 'b' : ''}">${esc(r.method)}</span>` },
       { k: 'equipmentCost', label: 'الخلاطة/البامب/الأنفار', fmt: r => r.method === 'بامب' ? `<span class="badge">على الشركة</span>${r.equipmentName ? `<div class="small muted">${esc(r.equipmentName)}</div>` : ''}` : `${money(r.equipmentCost, false)}<div class="small muted">${r.method === 'أنفار' ? crewText(r, 'labor', 'equipmentCost') : r.equipmentName ? 'مقطوعية: ' + esc(r.equipmentName) : ''}</div>`, cls: 'num' },
-      { k: 'crew', label: 'نجارين + حدادين', fmt: r => `${money(n(r.carpentersCost) + n(r.steelFixersCost), false)}<div class="small muted">${[crewText(r, 'carp', 'carpentersCost') && 'نجارين: ' + crewText(r, 'carp', 'carpentersCost'), crewText(r, 'steel', 'steelFixersCost') && 'حدادين: ' + crewText(r, 'steel', 'steelFixersCost')].filter(Boolean).join('<br>')}</div>`, cls: 'num' },
+      { k: 'crew', label: 'النجارين', fmt: r => { const lk = sum(linkedLabor(r.id).filter(x => x.trade === 'نجار مسلح'), 'total'); const t = [crewText(r, 'carp', 'carpentersCost'), crewText(r, 'steel', 'steelFixersCost') && 'حدادين: ' + crewText(r, 'steel', 'steelFixersCost')].filter(Boolean).join(' — '); return `${money(n(r.carpentersCost) + n(r.steelFixersCost) + lk, false)}${t ? `<div class="small muted">${t}</div>` : ''}`; }, cls: 'num' },
       { k: 'formajiCost', label: 'الفرمجي', fmt: r => r.method === 'بامب' && n(r.formajiCost) ? `${money(r.formajiCost, false)}<div class="small muted">${esc(r.formajiName) || (n(r.formajiCount) ? qtyf(r.formajiCount) + ' × ' + money(r.formajiRate, false) : 'مقطوعية')}</div>` : '—', cls: 'num' },
-      { k: 'total', label: 'الإجمالي', money: true, total: true, fmt: r => money(r.total, false) + remainTag(r, 'Concrete') }
+      { k: 'total', label: 'الإجمالي', money: true, total: true, fmt: r => { const lk = linkedLabor(r.id); const rem = r2(sum(lk.flatMap(x => recPayables('Labor', x)), 'remaining')); return money(n(r.total) + sum(lk, 'total'), false) + remainTag(r, 'Concrete') + (rem > 0.009 ? `<div class="small bad">باقي للأفراد ${money(rem, false)}</div>` : ''); } }
     ],
+    // بعد حفظ الصبة: كل فرد يوميات بيتسجل في «اليوميات والعمالة» مربوط بالصبة
+    afterSave: async (rec, v) => {
+      const rows = [];
+      CREWS.forEach(([p]) => {
+        if (!crewActive(v, p) || v[p + 'System'] !== 'يوميات') return;
+        peopleOf(v[p + 'People']).forEach(pp => rows.push({ projectId: rec.projectId, stageId: rec.stageId || '', date: rec.date, trade: pourTrade(p), grade: p === 'carp' ? 'صنيعي' : 'مساعد',
+          workerName: String(pp.name || '').trim(), workDesc: '', concreteId: rec.id, workers: 1, payType: 'يومية', qty: 1, rate: n(pp.rate), total: n(pp.rate),
+          paid: blank(pp.paid) ? '' : n(pp.paid), dueDate: rec.dueDate || '', paidFrom: rec.paidFrom || '', notes: `صبة ${rec.element} ${qtyf(rec.volume)} م³` }));
+      });
+      for (const r of rows) await saveRecord('Labor', r, null, true);
+      return rows.length;
+    },
+    validate: v => {
+      for (const [p, , label] of CREWS) if (crewActive(v, p) && v[p + 'System'] === 'يوميات' && peopleOf(v[p + 'People']).some(x => !n(x.rate))) return `اكتب يومية كل واحد من ${label}`;
+      return '';
+    },
     beforeSave: v => {
       v.formajiCount = 0; v.formajiRate = 0;
       if (v.method !== 'بامب') { v.formajiCost = 0; v.formajiName = ''; }
@@ -833,6 +864,7 @@ const SECTIONS = {
       CREWS.forEach(([p, k]) => {
         if (!crewActive(v, p)) { v[p + 'System'] = ''; v[p + 'Name'] = ''; v[p + 'Count'] = 0; v[p + 'Rate'] = 0; return; }
         if (v[p + 'System'] !== 'يوميات') { v[p + 'Count'] = 0; v[p + 'Rate'] = 0; }
+        else { const ppl = peopleOf(v[p + 'People']); v[p + 'Count'] = ppl.length + (FORM && FORM.recId ? linkedLabor(FORM.recId).filter(x => x.trade === pourTrade(p)).length : 0); v[p + 'Rate'] = 0; v[p + 'Paid'] = ''; v[p + 'Name'] = ppl.map(x => x.name).filter(Boolean).join('، ') || v[p + 'Name'] || ''; }
         v[k] = crewCost(v, p, k);
       });
       v.total = concreteTotal(v);
@@ -1175,6 +1207,19 @@ function fieldHTML(fd, v) {
       input = `<select onchange="formSet('stageId',this.value)">${opts(Object.fromEntries(stagesOf(v.projectId).map(s => [s.id, `${n(s.order)}. ${s.name}`])), val, stagesOf(v.projectId).length ? 'بدون مرحلة' : 'لا توجد مراحل لهذا المشروع — أضفها من قسم المراحل')}</select>`; break;
     case 'project':
       input = `<select onchange="formSet('projectId',this.value,true)">${projOpts(val, fd.blank ?? 'اختر المشروع')}</select>`; break;
+    case 'people': {
+      const list = Array.isArray(val) ? val : [];
+      input = `<div class="ppl">${list.length ? `<div class="ppl-row ppl-h"><span>الاسم</span><span>اليومية</span><span>وصله</span><span></span></div>` : ''}
+        ${list.map((pp, i) => `<div class="ppl-row"><input placeholder="الاسم" value="${esc(pp.name || '')}" oninput="pplSet('${fd.k}',${i},'name',this.value)">
+          <input type="number" inputmode="decimal" placeholder="اليومية" value="${esc(pp.rate ?? '')}" oninput="pplSet('${fd.k}',${i},'rate',this.value)">
+          <input type="number" inputmode="decimal" placeholder="خد كله" value="${esc(pp.paid ?? '')}" oninput="pplSet('${fd.k}',${i},'paid',this.value)">
+          <button type="button" class="link red" title="حذف" onclick="pplDel('${fd.k}',${i})">✕</button></div>`).join('')}
+        <button type="button" class="btn sec sm" onclick="pplAdd('${fd.k}')">+ ${esc(fd.addLabel || 'شخص')}</button>
+        <span class="small muted" style="margin-inline-start:8px" id="ppl-sum-${fd.k}">${pplSumText(list)}</span>
+        <div class="small muted" style="margin-top:4px">«وصله» فاضي = خد يوميته كاملة — اكتب 0 لو لسه ما خدش حاجة، والباقي بيروح للمديونيات.</div>
+        ${fd.existing ? fd.existing(v) : ''}</div>`;
+      break;
+    }
     case 'photos': {
       const ids = photoIds(val);
       input = `<div class="ph-box">${ids.map((id, i) => `<div class="ph-th"><img src="${esc(photoURL(id, 300))}" onclick="window.open('${esc(photoURL(id, 1600))}','_blank')"><button type="button" onclick="removePhoto('${fd.k}',${i})">✕</button></div>`).join('')}
@@ -1262,7 +1307,10 @@ async function submitForm() {
   try {
     const parts = !FORM.recId && S.split ? S.split(v) : null;
     if (parts) { for (const r of parts) await saveRecord(S.sheet, r, null, true); toast(`تم حفظ ${parts.length} سجل`); }
-    else await saveRecord(S.sheet, v, FORM.recId);
+    else {
+      const rec = await saveRecord(S.sheet, v, FORM.recId);
+      if (S.afterSave) { const nAdded = await S.afterSave(rec, v); if (nAdded) toast(`اتسجل ${nAdded} فرد في اليوميات`); }
+    }
     closeForm(); render();
   } catch (e) { $('#form-err').innerHTML = `<div class="err">${esc(e.message)}</div>`; }
 }
@@ -2846,7 +2894,7 @@ function demoPost(b) {
   if (b.action === 'changePassword') return { ok: true };
   if (!me.isOwner) {
     if (b.action !== 'add') throw new Error('الإجراء ده لصاحب الشركة بس');
-    if (!me.sections.includes(b.sheet)) throw new Error('مش مسموح لك تسجّل في القسم ده');
+    if (!me.sections.includes(b.sheet) && !(b.sheet === 'Labor' && b.data.concreteId && me.sections.includes('Concrete'))) throw new Error('مش مسموح لك تسجّل في القسم ده');
     if (!b.data.projectId || !(me.projects.includes('*') || me.projects.includes(b.data.projectId))) throw new Error('مش مسموح لك تسجّل على المشروع ده');
     if (b.data.paidFrom && b.data.paidFrom !== me.email) throw new Error('تقدر تصرف من عهدتك بس');
   }
@@ -2897,7 +2945,7 @@ function demoPost(b) {
   else if (b.action === 'delete') {
     if (b.sheet === 'Stages' && STAGE_SHEETS.some(s => db[s].some(r => r.stageId === b.id))) throw new Error('لا يمكن حذف مرحلة عليها مصروفات مسجلة — انقل المصروفات لمرحلة أخرى أولاً');
     if (b.sheet === 'Projects' && SHEET_NAMES.some(s => s !== 'Projects' && db[s].some(r => r.projectId === b.id))) throw new Error('لا يمكن حذف مشروع عليه حركات مسجلة — غيّر حالته إلى منتهي');
-    db[b.sheet] = db[b.sheet].filter(r => r.id !== b.id); out = { id: b.id, deleted: true };
+    db[b.sheet] = db[b.sheet].filter(r => r.id !== b.id); if (b.sheet === 'Concrete') db.Labor = db.Labor.filter(r => r.concreteId !== b.id); out = { id: b.id, deleted: true };
   }
   else if (b.action === 'pay') {
     const updated = b.allocations.map(a => { const i = db[a.sheet].findIndex(r => r.id === a.id); db[a.sheet][i] = { ...db[a.sheet][i], [a.key]: r2(n(db[a.sheet][i][a.key]) + n(a.amount)), updatedAt: now }; return { sheet: a.sheet, record: db[a.sheet][i] }; });
@@ -3246,6 +3294,16 @@ async function addPhotos(key, files) {
   try { for (const f of files) ids.push(await uploadPhoto(f, pid)); v[key] = ids.join('|'); toast(`اترفع ${files.length} صورة`); }
   catch (e) { toast(e.message, true); } finally { busy(false); drawForm(); }
 }
+const pplSumText = l => peopleOf(l).some(pp => n(pp.rate)) ? `${peopleOf(l).length} — إجمالي اليوميات ${money(peopleSum(l))}` : '';
+function pplSet(k, i, f, val) {
+  const l = FORM.values[k] || (FORM.values[k] = []); l[i] = { ...(l[i] || {}), [f]: val };
+  const el = document.getElementById('ppl-sum-' + k); if (el) el.textContent = pplSumText(l);
+  // تحديث خانات الإجمالي المحسوبة من غير ما نعيد رسم النموذج
+  const S = SECTIONS[FORM.id];
+  S.fields.filter(fd => fd.calc).forEach(fd => { const inp = document.querySelector(`[data-calc="${fd.k}"]`); const c = fd.calc(FORM.values); if (inp && c !== null && c !== undefined) inp.value = money(c); });
+}
+function pplAdd(k) { (FORM.values[k] = Array.isArray(FORM.values[k]) ? FORM.values[k] : []).push({}); drawForm(); }
+function pplDel(k, i) { FORM.values[k].splice(i, 1); drawForm(); }
 function removePhoto(key, i) { const ids = photoIds(FORM.values[key]); ids.splice(i, 1); FORM.values[key] = ids.join('|'); drawForm(); }
 const photosHTML = (v, w = 300) => { const ids = photoIds(v); return ids.length ? `<div class="gal">${ids.map(id => `<img src="${esc(photoURL(id, w))}" onclick="window.open('${esc(photoURL(id, 1600))}','_blank')">`).join('')}</div>` : ''; };
 
