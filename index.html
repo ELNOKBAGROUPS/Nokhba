@@ -245,7 +245,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--line);background:#fafaf7}
  * ============================================================ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbxD6a8kvXkwiAVIIw-bLjjna5-B4mlFgqWgAepS9cwG8PRtumLAPG9iumpFIlqhjAo3/exec';                 // مثال: https://script.google.com/macros/s/AKfycb.../exec
 const COMPANY_NAME = 'مجموعة النخبة';
-const APP_VERSION = '2.2';          // رقم نسخة الموقع — بيزيد مع كل تحديث
+const APP_VERSION = '2.3';          // رقم نسخة الموقع — بيزيد مع كل تحديث
 const GITHUB_REPO = 'ELNOKBAGROUPS/Nokhba';   // المستودع اللي الموقع مرفوع عليه (للتحديث من جوه الموقع)
 const COMPANY_SUB = 'للمقاولات والتصميمات المعمارية والإنشائية';
 const COMPANY_EN = 'MK Construction Group';
@@ -259,7 +259,7 @@ const CURRENCY = 'ج.م';
 /* ============================================================
  *  القوائم الثابتة
  * ============================================================ */
-const SHEET_NAMES = ['Contacts','MixDesigns','DailyReports','Custodies','EditRequests','Users','Recurring','Payouts','Stages','Projects','ClientPayments','ClientPurchases','MaterialsGuide','Labor','Concrete','DailyExpenses','FixedExpenses','ToolsAndWood'];
+const SHEET_NAMES = ['CollectionTasks','Contacts','MixDesigns','DailyReports','Custodies','EditRequests','Users','Recurring','Payouts','Stages','Projects','ClientPayments','ClientPurchases','MaterialsGuide','Labor','Concrete','DailyExpenses','FixedExpenses','ToolsAndWood'];
 
 const CONTRACT_TYPES = {
   floor_lump: 'مقطوعية للدور (سقف وأعمدة)',
@@ -737,6 +737,28 @@ const SECTIONS = {
     top: f => purchasesBlock(f)
   },
 
+  collections: {
+    sheet: 'CollectionTasks', title: 'تحصيل من العملاء', add: 'تكليف مهندس بالتحصيل',
+    sub: 'ابعت لمهندس إنه يحصّل مبلغ من عميل مشروع معيّن — بيظهرله تنبيه في صفحته، ولما يحصّله بيبلّغ وانت تأكّد: الدفعة بتتسجل للعميل والمبلغ بيدخل عهدته لحد ما يسلّمه للخزنة',
+    noDateFilter: true,
+    fields: [F.project(),
+      { k: 'assigneeEmail', label: 'المهندس / المشرف', type: 'select', optionsFn: () => Object.fromEntries(DB.Users.filter(u => u.status === 'approved').map(u => [u.email, `${u.name}${u.role ? ' — ' + u.role : ''}`])), required: true },
+      { k: 'amount', label: 'المبلغ المطلوب تحصيله', type: 'number', required: true, hintFn: v => v.projectId ? `المتبقي عند العميل حالياً: ${money(projectSummary(v.projectId).remaining)}` : '' },
+      { k: 'dueDate', label: 'يتحصّل لحد يوم', type: 'date', def: today },
+      { k: 'notes', label: 'تعليمات للمهندس', type: 'textarea', full: true, hint: 'مثال: دفعة صب سقف الدور الثاني — يحصّلها من الحاج سعيد كاش' }],
+    columns: [
+      { k: 'projectId', label: 'المشروع', fmt: r => `<b>${esc(projName(r.projectId))}</b>${r.notes ? `<div class="small muted">${esc(r.notes)}</div>` : ''}` },
+      { k: 'assigneeEmail', label: 'المهندس', fmt: r => esc(r.assigneeName || holderName(r.assigneeEmail)) },
+      { k: 'amount', label: 'المطلوب', money: true },
+      { k: 'dueDate', label: 'لحد يوم', fmt: r => r.dueDate ? dateAr(r.dueDate) : '' },
+      { k: 'status', label: 'الحالة', fmt: r => collStatus(r) }
+    ],
+    sort: (a, b) => (COLL_ORDER[a.status] ?? 9) - (COLL_ORDER[b.status] ?? 9) || String(a.dueDate).localeCompare(String(b.dueDate)),
+    beforeSave: v => { v.assigneeName = holderName(v.assigneeEmail); return v; },
+    afterSave: async rec => { if (confirm('تبعت التكليف للمهندس على واتساب كمان؟')) waOpen(collText(rec)); },
+    top: () => collectionsReportedCard()
+  },
+
   mixes: {
     sheet: 'MixDesigns', title: 'خلطات المتر المكعب', add: 'خلطة جديدة',
     sub: 'المهندس بيحدد المتر المكعب فيه كام كيلو أسمنت وكام م³ رمل وزلط ونسبة المياه للأسمنت واسم المورد — والحاسبة في المون بتحسب بيها',
@@ -1108,7 +1130,7 @@ const SECTIONS = {
 };
 
 const TABS = [
-  ['dashboard', 'لوحة التحكم'], ['debts', 'المديونيات والتنبيهات'], ['projects', 'المشاريع والاتفاقات'], ['stages', 'مراحل التنفيذ'], ['reports', 'التقارير اليومية'], ['payments', 'الدفعات والعملاء'],
+  ['dashboard', 'لوحة التحكم'], ['debts', 'المديونيات والتنبيهات'], ['projects', 'المشاريع والاتفاقات'], ['stages', 'مراحل التنفيذ'], ['reports', 'التقارير اليومية'], ['payments', 'الدفعات والعملاء'], ['collections', 'تحصيل من العملاء'],
   ['custody', 'العهدة'], ['purchases', 'مشتريات لحساب العميل'], ['materials', 'المون (استرشادي)'], ['mixes', 'خلطات المتر المكعب'], ['contacts', 'دليل الصنايعية والموردين'], ['labor', 'اليوميات والعمالة'],
   ['concrete', 'الصبة'], ['daily', 'النثريات والإعاشة'], ['fixed', 'المصروفات الثابتة'], ['recurring', 'الالتزامات الشهرية'], ['tools', 'المخزن والعدة']
 ];
@@ -1133,7 +1155,7 @@ function visibleTabs() {
 const tabAllowed = id => visibleTabs().some(([t]) => t === id);
 const TAB_GROUPS = [
   ['main', '🏠 الرئيسية', ['dashboard', 'debts']],
-  ['proj', '🏗 المشاريع', ['projects', 'stages', 'reports', 'payments', 'purchases']],
+  ['proj', '🏗 المشاريع', ['projects', 'stages', 'reports', 'payments', 'collections', 'purchases']],
   ['exp', '👷 المصروفات', ['labor', 'concrete', 'daily', 'materials', 'mixes', 'tools']],
   ['dir', '📇 الدليل', ['contacts']],
   ['money', '💰 الفلوس', ['custody', 'fixed', 'recurring']],
@@ -1175,7 +1197,7 @@ function render() {
   const view = !isOwner() && CURRENT === 'dashboard' ? homeView()
     : CURRENT === 'dashboard' ? dashboardView() : CURRENT === 'debts' ? debtsView() : CURRENT === 'users' ? usersView() : CURRENT === 'requests' ? requestsView() : sectionView(CURRENT);
   $('#app').innerHTML = banner + view;
-  const nRem = isOwner() ? reminders().length + pendingUsers().length + pendingRequests().length + pendingCustody().length : 0;
+  const nRem = isOwner() ? reminders().length + pendingUsers().length + pendingRequests().length + pendingCustody().length + DB.CollectionTasks.filter(t => t.status === 'reported').length : 0;
   $('#bell-n').textContent = nRem || '';
   $('#bell').classList.toggle('hot', nRem > 0);
   afterRender();
@@ -1311,7 +1333,7 @@ function fieldHTML(fd, v) {
   }
   const sec = typeof fd.section === 'function' ? fd.section(v) : fd.section;
   const head = sec ? `<div class="full" style="border-top:1px solid var(--line);padding-top:10px;margin-top:4px;font-weight:700;color:var(--pri-d)">${esc(sec)}</div>` : '';
-  return head + `<label class="f ${fd.full ? 'full' : ''}"><span>${label}${req}</span>${input}${fd.hint ? `<em>${fd.hint}</em>` : ''}</label>`;
+  return head + `<label class="f ${fd.full ? 'full' : ''}"><span>${label}${req}</span>${input}${(fd.hintFn ? fd.hintFn(v) : fd.hint) ? `<em>${fd.hintFn ? fd.hintFn(v) : fd.hint}</em>` : ''}</label>`;
 }
 
 function drawForm() {
@@ -1519,6 +1541,10 @@ function dashboardView() {
   });
   sums.forEach(s => { if (s.p.status !== 'منتهي' && s.profit < 0) alerts.push(['r', `مصروفات «${s.p.name}» تجاوزت المبلغ المتفق عليه (ربح تقديري ${money(s.profit)})`, 'projects']); });
   if (pendingRequests().length) alerts.unshift(['r', `في ${pendingRequests().length} طلب تعديل/حذف من الموظفين مستني ردك`, 'requests']);
+  const repC = DB.CollectionTasks.filter(t => t.status === 'reported');
+  if (repC.length) alerts.unshift(['a', `في ${repC.length} تحصيل من عملاء المهندسين بلّغوا عنه ومستني تأكيدك (${money(sum(repC, 'collectedAmount'))})`, 'collections']);
+  const lateC = DB.CollectionTasks.filter(t => t.status === 'open' && t.dueDate && t.dueDate < today());
+  if (lateC.length) alerts.push(['r', `في ${lateC.length} تكليف تحصيل عدّى ميعاده ولسه ما اتحصّلش`, 'collections']);
   if (pendingCustody().length) alerts.unshift(['a', `في ${pendingCustody().length} طلب تسليم فلوس لخزنة الشركة مستني موافقتك (${money(sum(pendingCustody(), 'amount'))})`, 'custody']);
   if (pendingUsers().length) alerts.unshift(['b', `في ${pendingUsers().length} مستخدم جديد مستني موافقتك`, 'users']);
   const rem = reminders();
@@ -1684,7 +1710,7 @@ function showPending() {
 
 /* ---------- الرئيسية للموظف: إدخال بس ---------- */
 function homeView() {
-  const mine = ME.sections.flatMap(sh => DB[sh].map(r => ({ sh, r }))).sort((a, b) => String(b.r.createdAt).localeCompare(String(a.r.createdAt))).slice(0, 15);
+  const mine = ME.sections.flatMap(sh => DB[sh].filter(r => !SHARED_SHEETS.includes(sh) || r.createdBy === ME.email).map(r => ({ sh, r }))).sort((a, b) => String(b.r.createdAt).localeCompare(String(a.r.createdAt))).slice(0, 15);
   const amountOf = (sh, r) => n(sh === 'DailyExpenses' || sh === 'ClientPayments' || sh === 'FixedExpenses' ? r.amount : sh === 'ClientPurchases' ? r.cost : r.total);
   const descOf = (sh, r) => ({ Labor: `${r.trade} ${r.grade}${r.workerName ? ' — ' + r.workerName : ''}`, Concrete: `صبة ${r.element} ${qtyf(r.volume)} م³ — ${r.method}`,
     MaterialsGuide: `${r.movement} ${r.material} ${qtyf(r.qty)} ${r.unit}`, DailyExpenses: r.category, ToolsAndWood: `${r.operation}: ${r.item}`,
@@ -1694,6 +1720,7 @@ function homeView() {
     <div class="ph"><div><h2>أهلاً ${esc(ME.name)}</h2><p>${esc(ME.role || 'موظف')} — ${esc(ME.email)}</p></div><button class="btn sec" onclick="openChangePassword()">🔑 تغيير كلمة المرور</button></div>
     <div class="card"><h3>سجّل جديد</h3>
       <div class="quick">${ME.sections.map(sh => `<button class="btn" onclick="go('${SHEET_SECTION[sh]}');openForm('${SHEET_SECTION[sh]}')">+ ${SHEET_LABEL[sh]}</button>`).join('') || '<span class="muted">لسه ما اتحددلكش أقسام</span>'}</div></div>
+    ${myCollectionsCard()}
     ${ME.custody ? `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">عهدتي</h3><span><button class="btn sm" onclick="openForm('custody')">💵 سلّمت فلوس لخزنة الشركة</button>${ME.custody.length > 8 ? ' <button class="link" onclick="openMyStatement()">الكشف كامل ←</button>' : ''}</span></div>
       ${DB.Custodies.filter(c => c.holderEmail === ME.email && custPending(c)).map(c => `<div class="alert a small" style="margin-top:8px">${dateAr(c.date)} — سلّمت ${money(c.amount)} لـ ${esc(c.source || 'خزنة الشركة')} — مستني موافقة صاحب الشركة</div>`).join('')}
       <div style="margin-top:10px">${statementHTML(ME.custody, 8)}</div></div>` : ''}
@@ -1838,6 +1865,8 @@ function custodyLines(db, email) {
     const back = c.type === 'رد';
     L.push({ date: c.date, kind: back ? 'رد عهدة' : 'استلام عهدة', desc: c.source || '', inn: back ? 0 : n(c.amount), out: back ? n(c.amount) : 0 });
   });
+  (db.CollectionTasks || []).filter(t => t.status === 'confirmed' && same(t.assigneeEmail)).forEach(t =>
+    L.push({ date: t.collectedDate, kind: 'تحصيل من العميل', desc: `${projName(t.projectId)}${t.reportNote ? ' — ' + t.reportNote : ''}`, inn: n(t.collectedAmount), out: 0 }));
   db.ClientPurchases.filter(r => r.status === 'collected' && same(r.collectedBy)).forEach(r =>
     L.push({ date: r.collectedDate, kind: 'تحصيل مشتريات', desc: `${r.item} — من ${r.collectedFrom || 'العميل'}`, inn: n(r.collectedAmount || r.cost), out: 0 }));
   const alloc = {};
@@ -1857,7 +1886,7 @@ function custodyLines(db, email) {
   return L;
 }
 const custodySum = L => ({ inn: r2(sum(L, 'inn')), out: r2(sum(L, 'out')), bal: L.length ? L[L.length - 1].bal : 0,
-  received: r2(sum(L.filter(l => l.kind === 'استلام عهدة'), 'inn')), collected: r2(sum(L.filter(l => l.kind === 'تحصيل مشتريات'), 'inn')),
+  received: r2(sum(L.filter(l => l.kind === 'استلام عهدة'), 'inn')), collected: r2(sum(L.filter(l => l.kind === 'تحصيل مشتريات' || l.kind === 'تحصيل من العميل'), 'inn')),
   spent: r2(sum(L.filter(l => l.kind === 'صرف' || l.kind === 'سداد مديونية'), 'out')), returned: r2(sum(L.filter(l => l.kind === 'رد عهدة'), 'out')) });
 
 const custPending = c => c.status === 'pending';
@@ -1897,7 +1926,7 @@ function custodyBlock() {
   const t = today();
   const rows = emails.map(e => { const L = custodyLines(DB, e); return { e, L, s: custodySum(L), todayIn: sum(L.filter(l => l.date === t && l.kind === 'استلام عهدة'), 'inn') }; });
   return `${custodyRequestsCard()}<div class="card"><h3>أرصدة العهدة</h3><div class="tbl-wrap"><table>
-    <thead><tr><th>صاحب العهدة</th><th>الرصيد معاه</th><th>استلم النهارده</th><th></th><th>إجمالي اللي استلمه</th><th>تحصيلات مشتريات</th><th>صرف</th><th>اتردت للشركة</th></tr></thead>
+    <thead><tr><th>صاحب العهدة</th><th>الرصيد معاه</th><th>استلم النهارده</th><th></th><th>إجمالي اللي استلمه</th><th>تحصيلات</th><th>صرف</th><th>اتردت للشركة</th></tr></thead>
     <tbody>${rows.map(({ e, s, todayIn }) => `<tr><td><b>${esc(holderName(e))}</b><div class="small muted">${esc(e)}</div></td>
       <td class="num ${s.bal < 0 ? 'bad' : 'good'}"><b>${money(s.bal, false)}</b>${s.bal < 0 ? '<div class="small bad">صرف أكتر من عهدته (ليه)</div>' : ''}</td>
       <td class="num">${todayIn ? money(todayIn, false) : '<span class="badge a">لسه</span>'}</td>
@@ -2438,6 +2467,68 @@ const GUIDE_DEFAULT = {
   water: 175,     // لتر
   steel: { 'سقف': 100, 'أعمدة': 150, 'قواعد': 80, 'سلالم': 110 }  // كجم/م³
 };
+/* ---------- التحصيل من العملاء ---------- */
+const COLL_ORDER = { reported: 0, open: 1, confirmed: 2 };
+function collStatus(r) {
+  if (r.status === 'confirmed') return `<span class="badge g">اتحصّل ${money(r.collectedAmount, false)} — ${dateAr(r.collectedDate)}</span>`;
+  if (r.status === 'reported') return `<span class="badge a">بلّغ إنه حصّل ${money(r.collectedAmount, false)}</span>${isOwner() ? ` <button class="link" onclick="confirmCollection('${r.id}','approved')">✓ تأكيد</button> <button class="link red" onclick="confirmCollection('${r.id}','rejected')">✕</button>` : ''}`;
+  const late = r.dueDate && r.dueDate < today();
+  return `<span class="badge ${late ? 'r' : 'b'}">${late ? 'متأخر' : 'مطلوب'}</span>${isOwner() ? ` <button class="link" title="واتساب" onclick="waOpen(collText(DB.CollectionTasks.find(x=>x.id==='${r.id}')))">💬</button>` : ''}`;
+}
+function collText(t) {
+  return `م. ${t.assigneeName || holderName(t.assigneeEmail)}\nمطلوب تحصيل ${money(t.amount)} من عميل مشروع «${projName(t.projectId)}»${t.dueDate ? ' لحد يوم ' + dateAr(t.dueDate) : ''}.${t.notes ? '\n' + t.notes : ''}\nبعد التحصيل اضغط «حصّلتها» في البرنامج.\n— ${OWNER_TITLE_SHORT}`;
+}
+const OWNER_TITLE_SHORT = 'م. كريم عطا سعيد';
+function collectionsReportedCard() {
+  const R = DB.CollectionTasks.filter(t => t.status === 'reported');
+  if (!R.length) return '';
+  return `<div class="card" style="border:2px solid #d9a21b"><h3>تحصيلات مستنية تأكيدك (${R.length})</h3>
+    ${R.map(t => `<div class="alert a" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <span>💰 <b>${esc(t.assigneeName || holderName(t.assigneeEmail))}</b> حصّل <b>${money(t.collectedAmount)}</b> (${esc(t.method || 'كاش')}) من عميل «${esc(projName(t.projectId))}» يوم ${dateAr(t.collectedDate)} — المطلوب كان ${money(t.amount)}${t.reportNote ? ' — ' + esc(t.reportNote) : ''}</span>
+      <span><button class="btn sm" onclick="confirmCollection('${t.id}','approved')">✓ تأكيد وتسجيل الدفعة</button> <button class="btn sm sec" onclick="confirmCollection('${t.id}','rejected')">✕ رفض</button></span></div>`).join('')}
+    <p class="small muted">التأكيد بيسجّل دفعة للعميل في «الدفعات»، والمبلغ بيدخل عهدة المهندس لحد ما يسلّمه لخزنة الشركة.</p></div>`;
+}
+async function confirmCollection(id, decision) {
+  if (decision === 'rejected' && !confirm('ترفض البلاغ ده؟ التكليف هيرجع «مطلوب» عند المهندس.')) return;
+  try {
+    const res = await apiPost({ action: 'confirmCollection', id, decision });
+    const i = DB.CollectionTasks.findIndex(t => t.id === id); if (i >= 0) DB.CollectionTasks[i] = { ...DB.CollectionTasks[i], ...res.task };
+    if (res.payment) DB.ClientPayments.push(res.payment);
+    toast(decision === 'approved' ? 'اتسجلت الدفعة للعميل واتضافت لعهدة المهندس' : 'التكليف رجع مطلوب'); render();
+  } catch (e) { alert(e.message); }
+}
+/** كارت المهندس: التحصيلات المطلوبة منه */
+function myCollectionsCard() {
+  const T = (DB.CollectionTasks || []).filter(t => t.status !== 'confirmed').sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
+  if (!T.length) return '';
+  return `<div class="card" style="border:2px solid #d9a21b"><h3>💰 مطلوب منك تحصيل (${T.filter(t => t.status === 'open').length})</h3>
+    ${T.map(t => `<div class="alert ${t.status === 'reported' ? 'b' : t.dueDate && t.dueDate < today() ? 'r' : 'a'}" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <span><b>${money(t.amount)}</b> من عميل «${esc(projName(t.projectId))}»${t.clientName ? ` — ${esc(t.clientName)}` : ''}${t.clientPhone ? ` <a href="tel:${esc(t.clientPhone)}">📞 ${esc(t.clientPhone)}</a>` : ''}
+        ${t.dueDate ? `<div class="small">لحد يوم ${dateAr(t.dueDate)}</div>` : ''}${t.notes ? `<div class="small">${esc(t.notes)}</div>` : ''}</span>
+      ${t.status === 'reported' ? `<span class="badge b">بلّغت بتحصيل ${money(t.collectedAmount, false)} — مستني تأكيد صاحب الشركة</span>` : `<button class="btn sm" onclick="openReportCollection('${t.id}')">✓ حصّلتها</button>`}</div>`).join('')}</div>`;
+}
+function openReportCollection(id) {
+  const t = DB.CollectionTasks.find(x => x.id === id);
+  $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this)$('#modal-root').innerHTML=''">
+    <div class="modal" style="max-width:480px"><div class="mh"><h3>تحصيل من عميل «${esc(projName(t.projectId))}»</h3><button class="link gray" onclick="$('#modal-root').innerHTML=''">✕</button></div>
+    <div class="mb"><div class="form-grid">
+      <label class="f"><span>المبلغ اللي حصّلته *</span><input type="number" inputmode="decimal" id="rc-amt" value="${n(t.amount)}"></label>
+      <label class="f"><span>التاريخ</span><input type="date" id="rc-date" value="${today()}"></label>
+      <label class="f"><span>طريقة الدفع</span><select id="rc-method">${opts(PAYMENT_METHODS, 'كاش')}</select></label>
+      <label class="f full"><span>ملاحظة</span><input id="rc-note" placeholder="مثال: استلمتها من ابن العميل"></label>
+      <div id="rc-err" class="full"></div></div>
+      <p class="small muted">المبلغ هيدخل عهدتك بعد تأكيد صاحب الشركة، وبعدين سلّمه للخزنة من «سلّمت فلوس لخزنة الشركة».</p>
+      <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" onclick="submitReportCollection('${id}')">إرسال</button><button class="btn sec" onclick="$('#modal-root').innerHTML=''">إلغاء</button></div></div></div></div>`;
+}
+async function submitReportCollection(id) {
+  const amount = n($('#rc-amt').value);
+  if (!(amount > 0)) { $('#rc-err').innerHTML = '<div class="err">اكتب المبلغ</div>'; return; }
+  try {
+    const rec = await apiPost({ action: 'reportCollection', id, amount, date: $('#rc-date').value, method: $('#rc-method').value, note: $('#rc-note').value });
+    const i = DB.CollectionTasks.findIndex(t => t.id === id); if (i >= 0) DB.CollectionTasks[i] = { ...DB.CollectionTasks[i], ...rec };
+    $('#modal-root').innerHTML = ''; toast('اتبعت لصاحب الشركة'); render();
+  } catch (e) { $('#rc-err').innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
 const mixWater = m => r2(n(m.cementKg) * n(m.wcRatio));
 /** اسم من الدليل → رابط اتصال */
 function contactLink(name) {
@@ -2890,6 +2981,7 @@ function demoGetAll() {
   me.custody = custodyLines(db, me.email);
   data.EditRequests = db.EditRequests.filter(q => q.createdBy === me.email);
   data.Custodies = db.Custodies.filter(c => c.holderEmail === me.email || c.createdBy === me.email);
+  data.CollectionTasks = db.CollectionTasks.filter(t => t.assigneeEmail === me.email).map(t => { const p = db.Projects.find(x => x.id === t.projectId) || {}; return { ...t, clientName: p.client || '', clientPhone: p.clientPhone || '' }; });
   return { me, data: JSON.parse(JSON.stringify(data)) };
 }
 /* ============================================================
@@ -3037,6 +3129,29 @@ function demoPost(b) {
     else { if (!(n(d.amount) > 0)) throw new Error('اكتب المبلغ'); d = { date: d.date || today(), holderEmail: me.email, holderName: me.name, type: 'رد', amount: d.amount, projectId: '', source: d.source || 'خزنة الشركة', notes: d.notes || '', status: 'pending', reviewedAt: '' }; }
     const out = { ...d, id: uuid(), createdBy: me.email, createdAt: now, updatedAt: now };
     db.Custodies.push(out); lsSet('demoDB4', db); return JSON.parse(JSON.stringify(out));
+  }
+  if (b.action === 'reportCollection') {
+    const t = db.CollectionTasks.find(x => x.id === b.id);
+    if (!t || (!me.isOwner && t.assigneeEmail !== me.email)) throw new Error('التكليف ده مش ليك');
+    if (t.status !== 'open') throw new Error('التكليف ده اتبلّغ عنه قبل كده');
+    Object.assign(t, { status: 'reported', collectedAmount: n(b.amount), collectedDate: b.date || today(), method: b.method, reportNote: b.note || '', reportedAt: now });
+    lsSet('demoDB4', db); return JSON.parse(JSON.stringify(t));
+  }
+  if (b.action === 'confirmCollection') {
+    if (!me.isOwner) throw new Error('الإجراء ده لصاحب الشركة بس');
+    const t = db.CollectionTasks.find(x => x.id === b.id); if (!t || t.status !== 'reported') throw new Error('التكليف ده مش مستني تأكيد');
+    let payment = null;
+    if (b.decision === 'rejected') Object.assign(t, { status: 'open', collectedAmount: 0, collectedDate: '', reportedAt: '' });
+    else {
+      payment = { id: uuid(), projectId: t.projectId, date: t.collectedDate, type: 'دفعة مرحلة أو دور', amount: t.collectedAmount, method: t.method || 'كاش', notes: 'حصّلها ' + (t.assigneeName || t.assigneeEmail), createdBy: me.email, createdAt: now, updatedAt: now };
+      db.ClientPayments.push(payment); Object.assign(t, { status: 'confirmed', paymentId: payment.id, confirmedAt: now });
+    }
+    lsSet('demoDB4', db); return JSON.parse(JSON.stringify({ task: t, payment }));
+  }
+  if (b.action === 'add' && b.sheet === 'CollectionTasks') {
+    if (!me.isOwner) throw new Error('التكليف بالتحصيل لصاحب الشركة بس');
+    const out = { ...b.data, status: 'open', id: uuid(), createdBy: me.email, createdAt: now, updatedAt: now };
+    db.CollectionTasks.push(out); lsSet('demoDB4', db); return JSON.parse(JSON.stringify(out));
   }
   if (b.action === 'reviewCustody') {
     if (!me.isOwner) throw new Error('الإجراء ده لصاحب الشركة بس');
@@ -3374,7 +3489,7 @@ async function removeExtra(pid, i) {
 /* ============================================================
  *  أرشفة / مسح مشروع نهائياً
  * ============================================================ */
-const PROJECT_SHEETS = ['Stages', 'ClientPayments', 'ClientPurchases', 'MaterialsGuide', 'Labor', 'Concrete', 'DailyExpenses', 'FixedExpenses', 'ToolsAndWood', 'Recurring', 'Custodies', 'DailyReports'];
+const PROJECT_SHEETS = ['CollectionTasks', 'MixDesigns', 'Stages', 'ClientPayments', 'ClientPurchases', 'MaterialsGuide', 'Labor', 'Concrete', 'DailyExpenses', 'FixedExpenses', 'ToolsAndWood', 'Recurring', 'Custodies', 'DailyReports'];
 const SHEET_AR = { Stages: 'مراحل', ClientPayments: 'دفعات العميل', ClientPurchases: 'مشتريات العميل', MaterialsGuide: 'حركات المون', Labor: 'يوميات وعمالة', Concrete: 'صبات', DailyExpenses: 'نثريات', FixedExpenses: 'مصروفات ثابتة', ToolsAndWood: 'عدة وأخشاب', Recurring: 'التزامات شهرية', Custodies: 'عهد', DailyReports: 'تقارير يومية' };
 async function archiveProject(pid, on) {
   const p = DB.Projects.find(x => x.id === pid); if (!p) return;
