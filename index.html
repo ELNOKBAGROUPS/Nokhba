@@ -243,7 +243,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--line);background:#fafaf7}
  * ============================================================ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbxD6a8kvXkwiAVIIw-bLjjna5-B4mlFgqWgAepS9cwG8PRtumLAPG9iumpFIlqhjAo3/exec';                 // مثال: https://script.google.com/macros/s/AKfycb.../exec
 const COMPANY_NAME = 'مجموعة النخبة';
-const APP_VERSION = '1.6';          // رقم نسخة الموقع — بيزيد مع كل تحديث
+const APP_VERSION = '1.7';          // رقم نسخة الموقع — بيزيد مع كل تحديث
 const GITHUB_REPO = 'karimata0100-glitch/Nokhba';   // المستودع اللي الموقع مرفوع عليه (للتحديث من جوه الموقع)
 const COMPANY_SUB = 'للمقاولات والتصميمات المعمارية والإنشائية';
 const COMPANY_EN = 'MK Construction Group';
@@ -361,7 +361,10 @@ function projectProgress(pid) {
 }
 const progBar = (v, wide) => v === null || v === undefined ? '<span class="muted">—</span>' : `<div class="prog${wide ? ' wide' : ''}"><div class="bar"><i style="width:${v}%;background:${v >= 100 ? 'var(--green,#1d8a4a)' : 'var(--pri)'}"></i></div><b>${qtyf(v)}%</b></div>`;
 const stageTag = r => r.stageId ? `<div class="small muted">◂ ${esc(stageName(r.stageId))}</div>` : '';
-const projOpts = (sel, blank = 'كل المشاريع') => opts(Object.fromEntries(DB.Projects.map(p => [p.id, p.name])), sel, blank);
+/** المشاريع النشطة (المؤرشف مش بيظهر في الاختيارات والشاشات اليومية) */
+const isArchived = p => !!(p && p.archived);
+const activeProjects = () => DB.Projects.filter(p => !isArchived(p));
+const projOpts = (sel, blank = 'كل المشاريع') => opts(Object.fromEntries(activeProjects().map(p => [p.id, p.name])), sel, blank);
 
 function toast(msg, err) {
   const d = document.createElement('div'); d.textContent = msg; if (err) d.className = 'e';
@@ -617,8 +620,11 @@ const SECTIONS = {
       { k: 'progress', label: 'نسبة الإنجاز', fmt: r => progBar(projectProgress(r.id)) },
       { k: 'status', label: 'الحالة', fmt: r => `<span class="badge ${r.status === 'منتهي' ? '' : 'g'}">${esc(r.status)}</span>` }
     ],
-    extraActions: r => `<button class="link" onclick="openProjectPrint('${r.id}')">🖨 طباعة</button><button class="link" onclick="printStatement('${r.id}')">كشف حساب</button><button class="link" onclick="printCertificate('${r.id}')">📄 مستخلص</button><button class="link" onclick="openClientLink('${r.id}')">🔗 رابط العميل</button><button class="link" onclick="openWhatsApp('${r.id}')">📤 تحديث للعميل</button>`,
+    extraActions: r => `<button class="link" onclick="openProjectPrint('${r.id}')">🖨 طباعة</button><button class="link" onclick="printStatement('${r.id}')">كشف حساب</button><button class="link" onclick="printCertificate('${r.id}')">📄 مستخلص</button><button class="link" onclick="openClientLink('${r.id}')">🔗 رابط العميل</button><button class="link" onclick="openWhatsApp('${r.id}')">📤 تحديث للعميل</button>${isArchived(r) ? `<button class="link" onclick="archiveProject('${r.id}', false)">↩ استرجاع من الأرشيف</button>` : `<button class="link" onclick="archiveProject('${r.id}', true)">📦 أرشفة</button>`}<button class="link red" onclick="openDeleteProject('${r.id}')">🗑 مسح نهائي</button>`,
     noProjectFilter: true, noDateFilter: true,
+    top: f => { const n = DB.Projects.filter(isArchived).length; return n || f.archive ? `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;${f.archive ? 'background:#fdf6e3' : ''}">
+      <span>${f.archive ? `📦 <b>الأرشيف</b> — ${n} مشروع. بياناتهم محفوظة ومش بيظهروا في الشاشات اليومية ولا للموظفين.` : `<span class="muted small">فيه ${n} مشروع في الأرشيف</span>`}</span>
+      <button class="btn sec" onclick="getF('projects').archive=${f.archive ? 'false' : 'true'};render()">${f.archive ? '← رجوع للمشاريع الحالية' : '📦 عرض الأرشيف'}</button></div>` : ''; },
     beforeSave: v => { const c = calcAgreed(v); if (c || !['floor_lump', 'per_m3'].includes(v.contractType)) v.agreedAmount = c || n(v.agreedAmount); return v; }
   },
 
@@ -1082,6 +1088,7 @@ function sectionRows(id) {
   if (S.extraFilter && f.extra) rows = rows.filter(r => r[S.extraFilter.k] === f.extra);
   if (f.q) { const q = f.q.trim(); rows = rows.filter(r => Object.values(r).some(v => String(v).includes(q))); }
   if (id === 'projects' && f.extra) rows = rows.filter(r => r.status === f.extra);
+  if (id === 'projects') rows = rows.filter(r => f.archive ? isArchived(r) : !isArchived(r));
   if (S.sort) rows.sort(S.sort);
   else rows.sort((a, b) => String(b.date || b.startDate || b.createdAt).localeCompare(String(a.date || a.startDate || a.createdAt)));
   return rows;
@@ -1135,7 +1142,7 @@ function openForm(id, recId, preset) {
     values[fd.k] = rec ? rec[fd.k] : (preset && preset[fd.k] !== undefined) ? preset[fd.k] : typeof fd.def === 'function' ? fd.def() : (fd.def ?? '');
   });
   if (!rec && getF(id).projectId && getF(id).projectId !== '__general' && 'projectId' in values) values.projectId = getF(id).projectId;
-  if (!rec && !isOwner() && 'projectId' in values && !values.projectId && DB.Projects.length === 1) values.projectId = DB.Projects[0].id;
+  if (!rec && !isOwner() && 'projectId' in values && !values.projectId && activeProjects().length === 1) values.projectId = activeProjects()[0].id;
   if (!rec && S.initValues) S.initValues(values);
   // القيم الافتراضية للقوائم المرتبطة
   S.fields.forEach(fd => { if (fd.optionsFn && !values[fd.k]) values[fd.k] = (fd.optionsFn(values)[0] || ''); });
@@ -1162,7 +1169,7 @@ function fieldHTML(fd, v) {
       input = `<select ${on.replace('oninput', 'data-x')}>${opts(list, val, fd.blank ?? (fd.required ? undefined : '—'))}</select>`; break;
     }
     case 'location':
-      input = `<select onchange="formSet('${fd.k}',this.value,true)"><option value="">${STORE}</option>${DB.Projects.map(p => `<option value="${p.id}" ${p.id === val ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`; break;
+      input = `<select onchange="formSet('${fd.k}',this.value,true)"><option value="">${STORE}</option>${activeProjects().map(p => `<option value="${p.id}" ${p.id === val ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`; break;
     case 'stage':
       input = `<select onchange="formSet('stageId',this.value)">${opts(Object.fromEntries(stagesOf(v.projectId).map(s => [s.id, `${n(s.order)}. ${s.name}`])), val, stagesOf(v.projectId).length ? 'بدون مرحلة' : 'لا توجد مراحل لهذا المشروع — أضفها من قسم المراحل')}</select>`; break;
     case 'project':
@@ -1372,7 +1379,7 @@ async function reviewRequest(id, decision) {
  * ============================================================ */
 function dashboardView() {
   const f = getF('dashboard');
-  const projects = DB.Projects.filter(p => !f.projectId || p.id === f.projectId);
+  const projects = activeProjects().filter(p => !f.projectId || p.id === f.projectId);
   const sums = projects.map(p => projectSummary(p.id, f));
   const t = k => r2(sums.reduce((a, s) => a + s[k], 0));
   // مصروفات عامة على الشركة (غير محمّلة على مشروع)
@@ -1383,7 +1390,7 @@ function dashboardView() {
 
   // تنبيهات
   const alerts = [];
-  DB.Projects.forEach(p => {
+  activeProjects().forEach(p => {
     const pend = DB.ClientPurchases.filter(r => r.projectId === p.id && r.status !== 'collected');
     if (pend.length) alerts.push(['a', `مشتريات لحساب العميل لم تُحصّل في «${p.name}»: ${pend.length} بند بقيمة ${money(sum(pend, 'cost'))}`, 'purchases', p.id]);
   });
@@ -1460,7 +1467,7 @@ function dashboardView() {
  *  كشوف حسابات العملاء (أعلى قسم الدفعات)
  * ============================================================ */
 function statementsBlock(f) {
-  const list = DB.Projects.filter(p => !f.projectId || p.id === f.projectId);
+  const list = activeProjects().filter(p => !f.projectId || p.id === f.projectId);
   if (!list.length) return '';
   return `<div class="card"><h3>كشف حساب العملاء</h3><div class="tbl-wrap"><table>
     <thead><tr><th>المشروع / العميل</th><th>المبلغ المتفق عليه</th><th>+ مشتريات غير محصّلة</th><th>− الدفعات المستلمة</th><th>= صافي المتبقي</th><th></th></tr></thead>
@@ -1619,7 +1626,7 @@ function openUser(id, approving) {
         <div class="checks" id="u-secs">${ENTRY_SHEETS.map(sh => `<label><input type="checkbox" value="${sh}" ${useSecs.includes(sh) ? 'checked' : ''}> ${SHEET_LABEL[sh]}</label>`).join('')}</div></div>
       <div class="full"><span class="small muted">المشاريع المسموح له يسجّل عليها</span>
         <div class="checks"><label><input type="checkbox" id="u-all" ${projs.includes('*') ? 'checked' : ''} onchange="document.querySelectorAll('#u-projs input').forEach(i=>i.disabled=this.checked)"> <b>كل المشاريع</b></label></div>
-        <div class="checks" id="u-projs">${DB.Projects.map(p => `<label><input type="checkbox" value="${p.id}" ${projs.includes(p.id) ? 'checked' : ''} ${projs.includes('*') ? 'disabled' : ''}> ${esc(p.name)}</label>`).join('')}</div></div>
+        <div class="checks" id="u-projs">${activeProjects().map(p => `<label><input type="checkbox" value="${p.id}" ${projs.includes(p.id) ? 'checked' : ''} ${projs.includes('*') ? 'disabled' : ''}> ${esc(p.name)}</label>`).join('')}</div></div>
       <div id="form-err" class="full"></div>
       <div class="full" style="display:flex;gap:8px;justify-content:flex-end">
         <button class="btn sec" onclick="$('#modal-root').innerHTML=''">إلغاء</button><button class="btn" onclick="saveUser('${u.id}')">حفظ</button></div>
@@ -1638,7 +1645,7 @@ function openNewUser() {
         <div class="checks" id="u-secs">${ENTRY_SHEETS.map(sh => `<label><input type="checkbox" value="${sh}" ${ROLE_SECTIONS[role].includes(sh) ? 'checked' : ''}> ${SHEET_LABEL[sh]}</label>`).join('')}</div></div>
       <div class="full"><span class="small muted">المشاريع المسموح له يسجّل عليها</span>
         <div class="checks"><label><input type="checkbox" id="u-all" onchange="document.querySelectorAll('#u-projs input').forEach(i=>i.disabled=this.checked)"> <b>كل المشاريع</b></label></div>
-        <div class="checks" id="u-projs">${DB.Projects.map(p => `<label><input type="checkbox" value="${p.id}"> ${esc(p.name)}</label>`).join('')}</div></div>
+        <div class="checks" id="u-projs">${activeProjects().map(p => `<label><input type="checkbox" value="${p.id}"> ${esc(p.name)}</label>`).join('')}</div></div>
       <div id="form-err" class="full"></div>
       <div class="full" style="display:flex;gap:8px;justify-content:flex-end">
         <button class="btn sec" onclick="$('#modal-root').innerHTML=''">إلغاء</button><button class="btn" onclick="saveNewUser()">إنشاء الحساب</button></div>
@@ -1767,7 +1774,7 @@ function openStatement(email) {
 
 /* ---------- مشتريات العميل: ملخص كل مشروع ---------- */
 function purchasesBlock(f) {
-  const list = DB.Projects.filter(p => !f.projectId || p.id === f.projectId).map(p => {
+  const list = activeProjects().filter(p => !f.projectId || p.id === f.projectId).map(p => {
     const rows = DB.ClientPurchases.filter(r => r.projectId === p.id);
     const col = rows.filter(r => r.status === 'collected');
     const by = {}; col.forEach(r => { const k = r.collectedBy ? holderName(r.collectedBy) + ' (عهدة)' : 'الخزينة'; by[k] = r2((by[k] || 0) + n(r.collectedAmount || r.cost)); });
@@ -2038,7 +2045,7 @@ function stageCost(stageId, projectId) {
 function stagesBlock(f) {
   const tmplBtn = `<button class="btn sec" onclick="openStageTemplate()">+ إضافة مراحل المشروع</button>`;
   if (!f.projectId) {
-    const list = DB.Projects.map(p => {
+    const list = activeProjects().map(p => {
       const st = stagesOf(p.id); const tot = r2(st.reduce((a, s) => a + stageCost(s.id).total, 0));
       return `<tr style="cursor:pointer" onclick="getF('stages').projectId='${p.id}';render()"><td><b>${esc(p.name)}</b></td><td class="num">${st.length}</td><td class="num">${money(tot, false)}</td><td>${progBar(projectProgress(p.id))}</td><td><span class="link">عرض تكلفة المراحل ←</span></td></tr>`;
     }).join('');
@@ -2188,7 +2195,7 @@ function openStageTemplate() {
   $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this)$('#modal-root').innerHTML=''">
     <div class="modal"><div class="mh"><h3>مراحل المشروع وتمن كل مرحلة</h3><button class="link gray" onclick="$('#modal-root').innerHTML=''">✕</button></div>
     <div class="mb"><div class="form">
-      <label class="f full"><span>المشروع</span><select id="st-p">${opts(Object.fromEntries(DB.Projects.map(p => [p.id, p.name])), pid)}</select></label>
+      <label class="f full"><span>المشروع</span><select id="st-p">${opts(Object.fromEntries(activeProjects().map(p => [p.id, p.name])), pid)}</select></label>
       <label class="f"><span>عدد الأدوار المتكررة فوق الأرضي</span><input id="st-n" type="number" min="0" max="12" value="${floors}"></label>
       <label class="f"><span>&nbsp;</span><span style="display:flex;gap:14px;align-items:center;color:var(--ink);font-size:14px">
         <label><input type="checkbox" id="st-b" style="width:auto" checked> يوجد بدروم</label>
@@ -2382,7 +2389,7 @@ function stockBlock() {
       <h3 style="margin:0">العدة والخشب موجودة فين</h3>
       <select style="max-width:240px" onchange="getF('tools').stockLoc=this.value;render()">
         <option value="all" ${sel === 'all' ? 'selected' : ''}>كل الأماكن</option><option value="" ${sel === '' ? 'selected' : ''}>${STORE}</option>
-        ${DB.Projects.map(p => `<option value="${p.id}" ${sel === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
+        ${activeProjects().map(p => `<option value="${p.id}" ${sel === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
     <div class="tbl-wrap"><table>
       <thead><tr><th>الصنف</th><th>المقاس</th>${shown.map(l => `<th>${esc(locName(l))}</th>`).join('')}${sel === 'all' ? '<th>الإجمالي</th>' : ''}</tr></thead>
       <tbody>${list.map(r => `<tr><td><b>${esc(r.item)}</b><div class="small muted">${esc(r.cat)}</div></td><td>${esc(r.length || '—')}</td>
@@ -2682,8 +2689,8 @@ function demoGetAll() {
   if (me.isOwner) return { me, data: JSON.parse(JSON.stringify(db)) };
   const ok = pid => me.projects.includes('*') || me.projects.includes(pid);
   const data = {}; SHEET_NAMES.forEach(s => data[s] = []);
-  data.Projects = db.Projects.filter(p => ok(p.id)).map(p => ({ id: p.id, name: p.name, location: p.location, status: p.status, startDate: p.startDate }));
-  data.Stages = db.Stages.filter(s => ok(s.projectId)).map(s => ({ id: s.id, projectId: s.projectId, order: s.order, name: s.name, status: s.status, progress: s.progress }));
+  data.Projects = db.Projects.filter(p => ok(p.id) && !p.archived).map(p => ({ id: p.id, name: p.name, location: p.location, status: p.status, startDate: p.startDate }));
+  data.Stages = db.Stages.filter(s => ok(s.projectId) && !db.Projects.some(p => p.id === s.projectId && p.archived)).map(s => ({ id: s.id, projectId: s.projectId, order: s.order, name: s.name, status: s.status, progress: s.progress }));
   me.sections.forEach(sh => data[sh] = db[sh].filter(r => r.createdBy === me.email));
   if (me.sections.includes('Custodies')) data.Users = db.Users.filter(u => u.status === 'approved').map(u => ({ id: u.id, email: u.email, name: u.name, role: u.role, status: u.status }));
   me.custody = custodyLines(db, me.email);
@@ -2837,6 +2844,16 @@ function demoPost(b) {
   }
   let out;
   if (b.action === 'setup') return { ok: true, version: 'تجريبي' };
+  if (b.action === 'deleteProject') {
+    const p = db.Projects.find(x => x.id === b.id); if (!p) throw new Error('المشروع مش موجود');
+    const ids = new Set();
+    PROJECT_SHEETS.forEach(sh => { db[sh] = (db[sh] || []).filter(x => { if (x.projectId === b.id) { ids.add(x.id); return false; } return true; }); });
+    db.EditRequests = db.EditRequests.filter(q => !ids.has(q.recordId));
+    db.Payouts = db.Payouts.filter(po => { let al = []; try { al = JSON.parse(po.allocations || '[]'); } catch { return true; } return !(al.length && al.every(a => ids.has(a.id))); });
+    db.Users.forEach(u => { u.projects = String(u.projects || '').split(',').filter(x => x && x !== b.id).join(','); });
+    db.Projects = db.Projects.filter(x => x.id !== b.id);
+    lsSet('demoDB4', db); return { id: b.id, name: p.name };
+  }
   if (b.action === 'addUser') {
     if (db.Users.some(u => u.email === b.data.username) || b.data.username === 'karim') throw new Error('اسم المستخدم ده موجود قبل كده');
     const out = { id: uuid(), email: b.data.username, name: b.data.name, role: b.data.role, status: 'approved', sections: b.data.sections.join(','), projects: b.data.projects.join(','), createdAt: now };
@@ -3004,6 +3021,47 @@ function demoSeedBase() {
   };
 }
 
+
+
+/* ============================================================
+ *  أرشفة / مسح مشروع نهائياً
+ * ============================================================ */
+const PROJECT_SHEETS = ['Stages', 'ClientPayments', 'ClientPurchases', 'MaterialsGuide', 'Labor', 'Concrete', 'DailyExpenses', 'FixedExpenses', 'ToolsAndWood', 'Recurring', 'Custodies', 'DailyReports'];
+const SHEET_AR = { Stages: 'مراحل', ClientPayments: 'دفعات العميل', ClientPurchases: 'مشتريات العميل', MaterialsGuide: 'حركات المون', Labor: 'يوميات وعمالة', Concrete: 'صبات', DailyExpenses: 'نثريات', FixedExpenses: 'مصروفات ثابتة', ToolsAndWood: 'عدة وأخشاب', Recurring: 'التزامات شهرية', Custodies: 'عهد', DailyReports: 'تقارير يومية' };
+async function archiveProject(pid, on) {
+  const p = DB.Projects.find(x => x.id === pid); if (!p) return;
+  if (on && !confirm(`أرشفة «${p.name}»؟\n\nالمشروع وكل حساباته هيتحفظوا زي ما هما، بس مش هيظهر في الشاشات اليومية ولا للمهندسين. تقدر ترجعه في أي وقت من «عرض الأرشيف».`)) return;
+  try { await saveRecord('Projects', { archived: on ? 'نعم' : '' }, pid); toast(on ? 'اتنقل للأرشيف 📦' : 'رجع للمشاريع الحالية'); render(); } catch (e) { toast(e.message, true); }
+}
+function openDeleteProject(pid) {
+  const p = DB.Projects.find(x => x.id === pid); if (!p) return;
+  const counts = PROJECT_SHEETS.map(sh => [sh, (DB[sh] || []).filter(r => r.projectId === pid).length]).filter(x => x[1]);
+  const total = counts.reduce((a, x) => a + x[1], 0);
+  $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this)$('#modal-root').innerHTML=''"><div class="modal" style="max-width:480px"><div class="mh"><h3 style="color:var(--red)">🗑 مسح «${esc(p.name)}» نهائياً</h3><button class="link gray" onclick="$('#modal-root').innerHTML=''">✕</button></div>
+    <div class="mb"><div class="alert r"><b>المسح ده نهائي ومفيش رجوع فيه.</b> هيتمسح المشروع و<b>${total}</b> حركة تبعه من الشيت:</div>
+      <div class="checks" style="margin-bottom:10px">${counts.map(([sh, n]) => `<span class="badge">${SHEET_AR[sh]}: ${n}</span>`).join(' ') || '<span class="muted small">مفيش حركات</span>'}</div>
+      <p class="small muted">💡 لو عايز تشيله من قدامك بس وتحتفظ بحساباته، استخدم <b>📦 أرشفة</b> بدل المسح. ويُفضّل تنزّل نسخة احتياطية الأول من ⚙.</p>
+      <label class="f full"><span>عشان تأكد، اكتب اسم المشروع: <b>${esc(p.name)}</b></span><input id="del-name" autocomplete="off" oninput="$('#del-go').disabled=this.value.trim()!==${esc(JSON.stringify(p.name.trim()))}"></label>
+      <div id="form-err"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn sec" onclick="$('#modal-root').innerHTML=''">إلغاء</button>
+        <button class="btn" id="del-go" disabled style="background:var(--red);border-color:var(--red)" onclick="deleteProjectFull('${pid}')">مسح نهائي</button></div>
+    </div></div></div>`;
+  setTimeout(() => $('#del-name') && $('#del-name').focus(), 50);
+}
+async function deleteProjectFull(pid) {
+  busy(true, 'جارِ المسح...');
+  try {
+    const r = await apiPost({ action: 'deleteProject', id: pid });
+    const ids = new Set();
+    PROJECT_SHEETS.forEach(sh => { DB[sh] = (DB[sh] || []).filter(x => { if (x.projectId === pid) { ids.add(x.id); return false; } return true; }); });
+    DB.EditRequests = DB.EditRequests.filter(q => !ids.has(q.recordId));
+    DB.Payouts = DB.Payouts.filter(po => { let al = []; try { al = JSON.parse(po.allocations || '[]'); } catch { return true; } return !(al.length && al.every(a => ids.has(a.id))); });
+    DB.Users.forEach(u => { u.projects = String(u.projects || '').split(',').filter(x => x && x !== pid).join(','); });
+    DB.Projects = DB.Projects.filter(x => x.id !== pid);
+    Object.values(FILTERS).forEach(f => { if (f.projectId === pid) f.projectId = ''; });
+    $('#modal-root').innerHTML = ''; toast(`اتمسح «${r.name || ''}» وكل حركاته`); render();
+  } catch (e) { $('#form-err').innerHTML = `<div class="err">${esc(e.message)}</div>`; } finally { busy(false); }
+}
 
 /* ============================================================
  *  الصور (بتترفع على Google Drive)
