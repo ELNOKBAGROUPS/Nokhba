@@ -245,7 +245,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--line);background:#fafaf7}
  * ============================================================ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbxD6a8kvXkwiAVIIw-bLjjna5-B4mlFgqWgAepS9cwG8PRtumLAPG9iumpFIlqhjAo3/exec';                 // مثال: https://script.google.com/macros/s/AKfycb.../exec
 const COMPANY_NAME = 'مجموعة النخبة';
-const APP_VERSION = '2.1';          // رقم نسخة الموقع — بيزيد مع كل تحديث
+const APP_VERSION = '2.2';          // رقم نسخة الموقع — بيزيد مع كل تحديث
 const GITHUB_REPO = 'ELNOKBAGROUPS/Nokhba';   // المستودع اللي الموقع مرفوع عليه (للتحديث من جوه الموقع)
 const COMPANY_SUB = 'للمقاولات والتصميمات المعمارية والإنشائية';
 const COMPANY_EN = 'MK Construction Group';
@@ -259,7 +259,7 @@ const CURRENCY = 'ج.م';
 /* ============================================================
  *  القوائم الثابتة
  * ============================================================ */
-const SHEET_NAMES = ['DailyReports','Custodies','EditRequests','Users','Recurring','Payouts','Stages','Projects','ClientPayments','ClientPurchases','MaterialsGuide','Labor','Concrete','DailyExpenses','FixedExpenses','ToolsAndWood'];
+const SHEET_NAMES = ['Contacts','MixDesigns','DailyReports','Custodies','EditRequests','Users','Recurring','Payouts','Stages','Projects','ClientPayments','ClientPurchases','MaterialsGuide','Labor','Concrete','DailyExpenses','FixedExpenses','ToolsAndWood'];
 
 const CONTRACT_TYPES = {
   floor_lump: 'مقطوعية للدور (سقف وأعمدة)',
@@ -284,6 +284,12 @@ const MATERIALS = {
 const MOVEMENTS = ['وارد', 'مستخدم'];
 const TRADES = ['عامل تنظيف', 'عامل / أنفار', 'نجار مسلح', 'حداد مسلح', 'مبلط', 'نقاش', 'استورجي', 'نجار موبيليا', 'حداد كريتال', 'بنّاء طوب', 'مبيض محارة', 'عامل تكسير'];
 const GRADES = ['صنيعي', 'مساعد', 'صبي'];
+/** كل أنواع الصنايعية (للدليل) + أنواع التوريد */
+const ALL_TRADES = [...new Set([...TRADES, 'سباك', 'كهربائي', 'محار', 'رخام وجرانيت', 'جبس بورد', 'ألوميتال', 'عزل', 'تكييف', 'نجار باب وشباك', 'سواق / ونش ومعدات', 'أخرى'])];
+const SUPPLY_TYPES = ['أسمنت', 'رمل وزلط', 'حديد تسليح', 'طوب', 'خرسانة جاهزة', 'خشب وعدة', 'كهرباء', 'سباكة', 'بلاط وسيراميك', 'دهانات', 'نقل ومعدات', 'أخرى'];
+const CONTACT_GRADES = ['ريس / كومندا', 'صنيعي', 'مساعد', 'صبي'];
+const RATINGS = { 5: '★★★★★ ممتاز', 4: '★★★★ كويس جداً', 3: '★★★ كويس', 2: '★★ مقبول', 1: '★ ضعيف' };
+const stars = r => n(r) ? `<span style="color:#c8961e;letter-spacing:1px" title="${esc(RATINGS[n(r)] || '')}">${'★'.repeat(n(r))}<span style="color:#ddd">${'★'.repeat(5 - n(r))}</span></span>` : '<span class="small muted">بدون تقييم</span>';
 const LABOR_PAY = ['يومية', 'مقطوعية (كومندا)', 'مقطوعية دور سقف وأعمدة', 'بالمتر المكعب', 'بالمتر المربع'];
 const KOMANDA = 'كومندا';   // الفئة في سجلات المقطوعية
 const LABOR_QTY_LABEL = { 'يومية': 'عدد الأيام', 'مقطوعية دور سقف وأعمدة': 'عدد الأدوار', 'بالمتر المكعب': 'الكمية م³', 'بالمتر المربع': 'الكمية م²', 'مقطوعية عامة': 'العدد' };
@@ -323,12 +329,14 @@ let ME = null;                       // المستخدم الحالي وصلاح
 let ID_TOKEN = (() => { try { return localStorage.getItem('sess') || ''; } catch { return ''; } })();   // جلسة الدخول (اسم مستخدم + كلمة مرور)
 const isOwner = () => !!(ME && ME.isOwner);
 const ROLES = ['مهندس', 'مشرف', 'محاسب'];
-const ENTRY_SHEETS = ['DailyReports', 'Labor', 'Concrete', 'MaterialsGuide', 'DailyExpenses', 'ToolsAndWood', 'ClientPurchases', 'ClientPayments', 'FixedExpenses', 'Custodies'];
-const SHEET_SECTION = { DailyReports: 'reports', Custodies: 'custody', Labor: 'labor', Concrete: 'concrete', MaterialsGuide: 'materials', DailyExpenses: 'daily', ToolsAndWood: 'tools', ClientPurchases: 'purchases', ClientPayments: 'payments', FixedExpenses: 'fixed' };
-const SHEET_LABEL = { DailyReports: 'التقرير اليومي', Custodies: 'العهدة', Labor: 'اليوميات والعمالة', Concrete: 'الصبة', MaterialsGuide: 'المون', DailyExpenses: 'النثريات والإعاشة', ToolsAndWood: 'العدة والأخشاب', ClientPurchases: 'مشتريات لحساب العميل', ClientPayments: 'دفعات العملاء', FixedExpenses: 'المصروفات الثابتة' };
+const ENTRY_SHEETS = ['DailyReports', 'Labor', 'Concrete', 'MaterialsGuide', 'MixDesigns', 'DailyExpenses', 'ToolsAndWood', 'ClientPurchases', 'ClientPayments', 'FixedExpenses', 'Custodies', 'Contacts'];
+const SHARED_SHEETS = ['Contacts', 'MixDesigns'];
+const canSheet = sh => isOwner() || (ME && (ME.sections.includes(sh) || (sh === 'MixDesigns' && ME.sections.includes('MaterialsGuide'))));
+const SHEET_SECTION = { Contacts: 'contacts', MixDesigns: 'mixes', DailyReports: 'reports', Custodies: 'custody', Labor: 'labor', Concrete: 'concrete', MaterialsGuide: 'materials', DailyExpenses: 'daily', ToolsAndWood: 'tools', ClientPurchases: 'purchases', ClientPayments: 'payments', FixedExpenses: 'fixed' };
+const SHEET_LABEL = { Contacts: 'دليل الصنايعية والموردين', MixDesigns: 'خلطات المتر المكعب', DailyReports: 'التقرير اليومي', Custodies: 'العهدة', Labor: 'اليوميات والعمالة', Concrete: 'الصبة', MaterialsGuide: 'المون', DailyExpenses: 'النثريات والإعاشة', ToolsAndWood: 'العدة والأخشاب', ClientPurchases: 'مشتريات لحساب العميل', ClientPayments: 'دفعات العملاء', FixedExpenses: 'المصروفات الثابتة' };
 const ROLE_SECTIONS = {
-  'مهندس': ['DailyReports', 'Labor', 'Concrete', 'MaterialsGuide', 'DailyExpenses'],
-  'مشرف': ['DailyReports', 'Labor', 'Concrete', 'MaterialsGuide', 'DailyExpenses', 'ToolsAndWood'],
+  'مهندس': ['DailyReports', 'Labor', 'Concrete', 'MaterialsGuide', 'MixDesigns', 'DailyExpenses', 'Contacts'],
+  'مشرف': ['DailyReports', 'Labor', 'Concrete', 'MaterialsGuide', 'DailyExpenses', 'ToolsAndWood', 'Contacts'],
   'محاسب': ['Labor', 'DailyExpenses', 'ClientPurchases', 'ClientPayments', 'FixedExpenses', 'ToolsAndWood', 'Custodies']
 };
 const USER_STATUS = { pending: 'مستني الموافقة', approved: 'مفعّل', blocked: 'موقوف' };
@@ -362,6 +370,11 @@ function projectProgress(pid) {
   return tw ? Math.round(st.reduce((a, x) => a + w(x) * stageProg(x), 0) / tw * 10) / 10 : 0;
 }
 const progBar = (v, wide) => v === null || v === undefined ? '<span class="muted">—</span>' : `<div class="prog${wide ? ' wide' : ''}"><div class="bar"><i style="width:${v}%;background:${v >= 100 ? 'var(--green,#1d8a4a)' : 'var(--pri)'}"></i></div><b>${qtyf(v)}%</b></div>`;
+/** اقتراحات الأسماء من الدليل: wrk = الصنايعية — sup = الموردين */
+function dlHTML(kind) {
+  const L = (DB.Contacts || []).filter(c => kind === 'sup' ? c.kind === 'مورد' : c.kind !== 'مورد');
+  return `<datalist id="dl-${kind}">${L.map(c => `<option value="${esc(c.name)}">${esc(c.trade || '')}${c.phone ? ' — ' + esc(c.phone) : ''}</option>`).join('')}</datalist>`;
+}
 const stageTag = r => r.stageId ? `<div class="small muted">◂ ${esc(stageName(r.stageId))}</div>` : '';
 /** المشاريع النشطة (المؤرشف مش بيظهر في الاختيارات والشاشات اليومية) */
 const isArchived = p => !!(p && p.archived);
@@ -724,6 +737,63 @@ const SECTIONS = {
     top: f => purchasesBlock(f)
   },
 
+  mixes: {
+    sheet: 'MixDesigns', title: 'خلطات المتر المكعب', add: 'خلطة جديدة',
+    sub: 'المهندس بيحدد المتر المكعب فيه كام كيلو أسمنت وكام م³ رمل وزلط ونسبة المياه للأسمنت واسم المورد — والحاسبة في المون بتحسب بيها',
+    noDateFilter: true, noProjectReq: true,
+    fields: [
+      { k: 'name', label: 'اسم الخلطة', required: true, hint: 'مثال: خرسانة مسلحة 350 / خرسانة عادية 250 / مونة مباني' },
+      { k: 'element', label: 'بتستخدم في', type: 'select', options: [...ELEMENTS, 'خرسانة عادية'], required: true },
+      F.project(false, 'عامة (لكل المشاريع)'),
+      { k: 'cementKg', label: 'أسمنت (كجم في المتر)', type: 'number', required: true, section: 'مكونات المتر المكعب', hint: '350 كجم = 7 شكاير' },
+      { k: 'sandM3', label: 'رمل (م³ في المتر)', type: 'number', required: true },
+      { k: 'gravelM3', label: 'سن / زلط (م³ في المتر)', type: 'number' },
+      { k: 'wcRatio', label: 'نسبة المياه للأسمنت (w/c)', type: 'number', def: 0.5, hint: 'مثال 0.45 = 45 لتر مياه لكل 100 كجم أسمنت' },
+      { k: 'cementSupplier', label: 'مورد الأسمنت', dl: 'sup', section: 'الموردين' },
+      { k: 'sandSupplier', label: 'مورد الرمل', dl: 'sup' },
+      { k: 'gravelSupplier', label: 'مورد السن / الزلط', dl: 'sup' },
+      F.notes()],
+    columns: [
+      { k: 'name', label: 'الخلطة', fmt: r => `<b>${esc(r.name)}</b><div class="small muted">${esc(r.element)} — ${r.projectId ? esc(projName(r.projectId)) : 'عامة'}</div>` },
+      { k: 'cementKg', label: 'أسمنت', fmt: r => `<span class="num">${qtyf(r.cementKg)}</span> كجم <div class="small muted">${qtyf(r2(n(r.cementKg) / 50))} شكارة</div>` },
+      { k: 'sandM3', label: 'رمل', fmt: r => `<span class="num">${qtyf(r.sandM3)}</span> م³` },
+      { k: 'gravelM3', label: 'سن / زلط', fmt: r => `<span class="num">${qtyf(r.gravelM3)}</span> م³` },
+      { k: 'wcRatio', label: 'المياه', fmt: r => `w/c <span class="num">${qtyf(r.wcRatio)}</span><div class="small muted">${qtyf(mixWater(r))} لتر/م³</div>` },
+      { k: 'cementSupplier', label: 'الموردين', cls: 'small', fmt: r => [['أسمنت', r.cementSupplier], ['رمل', r.sandSupplier], ['زلط', r.gravelSupplier]].filter(x => x[1]).map(([l, v]) => `${l}: ${contactLink(v)}`).join('<br>') || '<span class="muted">—</span>' },
+      { k: 'notes', label: 'ملاحظات', cls: 'small muted' }
+    ],
+    sort: (a, b) => String(a.element).localeCompare(String(b.element)) || String(a.name).localeCompare(String(b.name)),
+    beforeSave: v => { v.waterL = mixWater(v); return v; }
+  },
+
+  contacts: {
+    sheet: 'Contacts', title: 'دليل الصنايعية والموردين', add: 'إضافة للدليل',
+    sub: 'أسماء وتليفونات كل الصنايعية والموردين وتقييمهم — الأسماء دي بتظهر اقتراحات وانت بتسجّل اليوميات والمون',
+    noDateFilter: true, noProjectFilter: true, noProjectReq: true,
+    fields: [
+      { k: 'kind', label: 'النوع', type: 'select', options: { 'صنايعي': 'صنايعي / عامل', 'مورد': 'مورد' }, def: 'صنايعي', required: true, onchange: 'trade', redraw: true },
+      { k: 'trade', labelFn: v => v.kind === 'مورد' ? 'بيورّد إيه' : 'الصنعة', label: 'الصنعة', type: 'select', optionsFn: v => v.kind === 'مورد' ? SUPPLY_TYPES : ALL_TRADES, required: true },
+      { k: 'grade', label: 'الفئة', type: 'select', options: CONTACT_GRADES, show: v => v.kind !== 'مورد' },
+      { k: 'name', labelFn: v => v.kind === 'مورد' ? 'اسم المورد / المحل' : 'الاسم', label: 'الاسم', required: true },
+      { k: 'phone', label: 'التليفون', type: 'tel', required: true },
+      { k: 'phone2', label: 'تليفون تاني', type: 'tel' },
+      { k: 'area', label: 'المنطقة / العنوان' },
+      { k: 'dailyRate', label: 'اليومية المعتادة', type: 'number', show: v => v.kind !== 'مورد' },
+      { k: 'rating', label: 'التقييم', type: 'select', options: RATINGS, blank: '— بدون تقييم' },
+      F.notes()],
+    columns: [
+      { k: 'name', label: 'الاسم', fmt: r => `<b>${esc(r.name)}</b>${r.area ? `<div class="small muted">${esc(r.area)}</div>` : ''}` },
+      { k: 'trade', label: 'الصنعة / التوريد', fmt: r => `<span class="badge ${r.kind === 'مورد' ? 'b' : 'g'}">${r.kind === 'مورد' ? 'مورد' : 'صنايعي'}</span> ${esc(r.trade)}${r.grade && r.kind !== 'مورد' ? `<div class="small muted">${esc(r.grade)}</div>` : ''}` },
+      { k: 'phone', label: 'التليفون', fmt: r => [r.phone, r.phone2].filter(Boolean).map(ph => `<a href="tel:${esc(ph)}" class="num">${esc(ph)}</a> <a href="https://wa.me/${waPhone(ph)}" target="_blank" title="واتساب">💬</a>`).join('<br>') },
+      { k: 'rating', label: 'التقييم', fmt: r => stars(r.rating) },
+      { k: 'dailyRate', label: 'اليومية', fmt: r => n(r.dailyRate) ? money(r.dailyRate, false) : '' },
+      { k: 'notes', label: 'ملاحظات', cls: 'small muted' }
+    ],
+    extraFilter: { k: 'trade', label: 'كل الصنايع والتوريدات', options: [...ALL_TRADES, ...SUPPLY_TYPES.filter(x => !ALL_TRADES.includes(x))] },
+    sort: (a, b) => String(a.kind).localeCompare(String(b.kind)) || String(a.trade).localeCompare(String(b.trade)) || n(b.rating) - n(a.rating) || String(a.name).localeCompare(String(b.name)),
+    top: f => contactsBlock(f)
+  },
+
   materials: {
     sheet: 'MaterialsGuide', title: 'الجزء الاسترشادي للمون', add: 'تسجيل وارد / مستخدم',
     sub: 'متابعة كميات المون الواردة والمستخدمة — لا تُخصم من مصاريف المقاول',
@@ -733,7 +803,7 @@ const SECTIONS = {
       { k: 'movement', label: 'نوع الحركة', type: 'select', options: MOVEMENTS, def: 'مستخدم' },
       { k: 'qty', label: 'الكمية', type: 'number', required: true },
       { k: 'unit', label: 'الوحدة', type: 'select', optionsFn: v => MATERIALS[v.material] || [], required: true },
-      { k: 'supplier', label: 'المورد', show: v => v.movement === 'وارد', section: 'حساب المورد (للوارد)' },
+      { k: 'supplier', label: 'المورد', dl: 'sup', show: v => v.movement === 'وارد', section: 'حساب المورد (للوارد)' },
       { k: 'cost', label: 'قيمة الوارد', type: 'number', show: v => v.movement === 'وارد', hint: 'لمتابعة المديونية بس — مش بتتحسب في مصاريف المقاول' },
       F.paid('paid', 'المدفوع للمورد', v => v.movement === 'وارد'), F.paidFrom(v => v.movement === 'وارد' && n(v.cost) > 0), F.due(v => v.movement === 'وارد'),
       F.notes()],
@@ -763,7 +833,7 @@ const SECTIONS = {
       ]),
       // ---- يومية (تعديل سجل واحد) ----
       { k: 'grade', label: 'الفئة', type: 'select', options: GRADES, show: v => v.payType === 'يومية' && !laborMulti(v) },
-      { k: 'workerName', label: 'الأسماء', labelFn: v => v.payType === 'يومية' ? 'الاسم / الأسماء' : 'اسم الكومندا (الريس المتفق معه)', full: true,
+      { k: 'workerName', label: 'الأسماء', dl: 'wrk', labelFn: v => v.payType === 'يومية' ? 'الاسم / الأسماء' : 'اسم الكومندا (الريس المتفق معه)', full: true,
         show: v => !laborMulti(v), section: v => v.payType === 'يومية' ? '' : 'المقطوعية — الكومندا',
         hint: 'لو أكتر من فرد اكتب الأسماء مفصولة بفاصلة: رضا السيد، عادل فوزي' },
       { k: 'workDesc', label: 'الشغلانة المتفق عليها', full: true, show: v => v.payType !== 'يومية', hint: 'مثال: تبليط الدور الأول كامل / نقاشة الشقة الأرضي' },
@@ -1039,7 +1109,7 @@ const SECTIONS = {
 
 const TABS = [
   ['dashboard', 'لوحة التحكم'], ['debts', 'المديونيات والتنبيهات'], ['projects', 'المشاريع والاتفاقات'], ['stages', 'مراحل التنفيذ'], ['reports', 'التقارير اليومية'], ['payments', 'الدفعات والعملاء'],
-  ['custody', 'العهدة'], ['purchases', 'مشتريات لحساب العميل'], ['materials', 'المون (استرشادي)'], ['labor', 'اليوميات والعمالة'],
+  ['custody', 'العهدة'], ['purchases', 'مشتريات لحساب العميل'], ['materials', 'المون (استرشادي)'], ['mixes', 'خلطات المتر المكعب'], ['contacts', 'دليل الصنايعية والموردين'], ['labor', 'اليوميات والعمالة'],
   ['concrete', 'الصبة'], ['daily', 'النثريات والإعاشة'], ['fixed', 'المصروفات الثابتة'], ['recurring', 'الالتزامات الشهرية'], ['tools', 'المخزن والعدة']
 ];
 
@@ -1058,13 +1128,14 @@ function getF(id) { return FILTERS[id] ||= { projectId: '', from: '', to: '', q:
 
 function visibleTabs() {
   if (isOwner()) return [...TABS, ['requests', 'طلبات التعديل'], ['users', 'المستخدمين']];
-  return [['dashboard', 'الرئيسية'], ...TABS.filter(([id]) => ME && ME.sections.some(sh => SHEET_SECTION[sh] === id))];
+  return [['dashboard', 'الرئيسية'], ...TABS.filter(([id]) => ME && Object.keys(SHEET_SECTION).some(sh => SHEET_SECTION[sh] === id && canSheet(sh)))];
 }
 const tabAllowed = id => visibleTabs().some(([t]) => t === id);
 const TAB_GROUPS = [
   ['main', '🏠 الرئيسية', ['dashboard', 'debts']],
   ['proj', '🏗 المشاريع', ['projects', 'stages', 'reports', 'payments', 'purchases']],
-  ['exp', '👷 المصروفات', ['labor', 'concrete', 'daily', 'materials', 'tools']],
+  ['exp', '👷 المصروفات', ['labor', 'concrete', 'daily', 'materials', 'mixes', 'tools']],
+  ['dir', '📇 الدليل', ['contacts']],
   ['money', '💰 الفلوس', ['custody', 'fixed', 'recurring']],
   ['admin', '⚙ الإدارة', ['requests', 'users']]
 ];
@@ -1213,7 +1284,7 @@ function fieldHTML(fd, v) {
     case 'people': {
       const list = Array.isArray(val) ? val : [];
       input = `<div class="ppl">${list.length ? `<div class="ppl-row ppl-h"><span>الاسم</span><span>اليومية</span><span>وصله</span><span></span></div>` : ''}
-        ${list.map((pp, i) => `<div class="ppl-row"><input placeholder="الاسم" value="${esc(pp.name || '')}" oninput="pplSet('${fd.k}',${i},'name',this.value)">
+        ${list.map((pp, i) => `<div class="ppl-row"><input placeholder="الاسم" list="dl-wrk" autocomplete="off" value="${esc(pp.name || '')}" oninput="pplSet('${fd.k}',${i},'name',this.value)">
           <input type="number" inputmode="decimal" placeholder="اليومية" value="${esc(pp.rate ?? '')}" oninput="pplSet('${fd.k}',${i},'rate',this.value)">
           <input type="number" inputmode="decimal" placeholder="خد كله" value="${esc(pp.paid ?? '')}" oninput="pplSet('${fd.k}',${i},'paid',this.value)">
           <button type="button" class="link red" title="حذف" onclick="pplDel('${fd.k}',${i})">✕</button></div>`).join('')}
@@ -1236,7 +1307,7 @@ function fieldHTML(fd, v) {
         ? `<input type="text" readonly value="${money(calcVal)}" data-calc="${fd.k}">`
         : `<input type="number" step="any" inputmode="decimal" value="${esc(val)}" ${on}>`; break;
     default:
-      input = `<input type="${fd.type || 'text'}" value="${esc(val)}" ${on}>`;
+      input = `<input type="${fd.type || 'text'}" value="${esc(val)}" ${fd.dl ? `list="dl-${fd.dl}" autocomplete="off"` : ''} ${on}>`;
   }
   const sec = typeof fd.section === 'function' ? fd.section(v) : fd.section;
   const head = sec ? `<div class="full" style="border-top:1px solid var(--line);padding-top:10px;margin-top:4px;font-weight:700;color:var(--pri-d)">${esc(sec)}</div>` : '';
@@ -1257,7 +1328,7 @@ function drawForm() {
             ${FORM.request ? '<div class="full alert b">عدّل البيانات اللي عايز تغيّرها، واكتب السبب. التعديل مش هيتنفذ غير لما صاحب الشركة يوافق.</div>' : ''}
             ${fields.map(fd => fieldHTML(fd, v)).join('')}
             ${FORM.request ? `<label class="f full"><span>سبب الطلب *</span><textarea rows="2" id="req-reason" placeholder="مثلاً: كتبت اليومية 700 والصح 650">${esc(FORM.reason || '')}</textarea></label>` : ''}
-            <div id="form-err" class="full"></div>
+            <div id="form-err" class="full"></div>${dlHTML('wrk')}${dlHTML('sup')}
             <div class="full" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
               <button type="button" class="btn sec" onclick="closeForm()">إلغاء</button>
               ${FORM.request ? `<button type="button" class="btn danger" onclick="submitRequest('delete')">طلب حذف السجل</button><button class="btn" type="submit">إرسال طلب التعديل</button>` : '<button class="btn" type="submit">حفظ</button>'}
@@ -1274,7 +1345,7 @@ function formSet(k, val, structural) {
   FORM.values[k] = val;
   const S = SECTIONS[FORM.id];
   const fd = S.fields.find(x => x.k === k);
-  if (fd && fd.onchange) { const dep = S.fields.find(x => x.k === fd.onchange); FORM.values[dep.k] = (dep.optionsFn(FORM.values)[0] || ''); }
+  if (fd && fd.onchange) { const dep = S.fields.find(x => x.k === fd.onchange); const o = dep.optionsFn(FORM.values) || {}; FORM.values[dep.k] = (Array.isArray(o) ? o[0] : Object.keys(o)[0]) || ''; }
   // عند تغيير المشروع: المرحلة لازم تكون من مراحل نفس المشروع
   if (k === 'projectId' && 'stageId' in FORM.values && !stagesOf(val).some(s => s.id === FORM.values.stageId)) FORM.values.stageId = '';
   if ((structural || fd?.type === 'stage') && (fd?.redraw || fd?.type === 'select' || fd?.type === 'project' || fd?.type === 'location' || fd?.type === 'stage')) { drawForm(); return; }
@@ -2367,6 +2438,30 @@ const GUIDE_DEFAULT = {
   water: 175,     // لتر
   steel: { 'سقف': 100, 'أعمدة': 150, 'قواعد': 80, 'سلالم': 110 }  // كجم/م³
 };
+const mixWater = m => r2(n(m.cementKg) * n(m.wcRatio));
+/** اسم من الدليل → رابط اتصال */
+function contactLink(name) {
+  const c = (DB.Contacts || []).find(x => x.name === name);
+  return c && c.phone ? `${esc(name)} <a href="tel:${esc(c.phone)}">📞</a>` : esc(name);
+}
+/** ملخص الدليل: عدد كل صنعة (اضغط للفلترة) */
+function contactsBlock(f) {
+  const L = DB.Contacts || [];
+  if (!L.length) return '';
+  const cnt = {}; L.forEach(c => { cnt[c.trade] = (cnt[c.trade] || 0) + 1; });
+  const chip = (t, label, k) => `<button class="btn sm ${f.extra === t ? '' : 'sec'}" style="margin:3px" onclick="getF('contacts').extra='${esc(t)}';render()">${esc(label)} (${k})</button>`;
+  return `<div class="card"><h3 style="margin-bottom:6px">${L.filter(c => c.kind !== 'مورد').length} صنايعي — ${L.filter(c => c.kind === 'مورد').length} مورد</h3>
+    ${chip('', 'الكل', L.length)}${Object.keys(cnt).sort().map(t => chip(t, t, cnt[t])).join('')}</div>`;
+}
+/** الخلطة المناسبة لصبة: خلطة المشروع للبند ← الخلطة العامة للبند */
+function mixFor(pid, el) {
+  const M = DB.MixDesigns || [];
+  return M.find(m => m.projectId && m.projectId === pid && m.element === el) || M.find(m => !m.projectId && m.element === el) || null;
+}
+/** نسب الخلطة بوحدات الحاسبة: أسمنت بالشكارة، مياه باللتر */
+function mixRatios(m, base) {
+  return m ? { ...base, cement: r2(n(m.cementKg) / 50), sand: n(m.sandM3), gravel: n(m.gravelM3), water: mixWater(m) } : base;
+}
 function guideRatios() { return Object.assign({}, GUIDE_DEFAULT, lsGet('guideRatios', {}), { steel: Object.assign({}, GUIDE_DEFAULT.steel, (lsGet('guideRatios', {}) || {}).steel || {}) }); }
 let GUIDE_STATE = { volume: 10, element: 'سقف' };
 
@@ -2389,9 +2484,10 @@ function materialsBlock(f) {
   // الاسترشادي من كميات الصبات المسجلة
   const pours = DB.Concrete.filter(r => (!pid || r.projectId === pid) && inRange(r, f));
   const vol = sum(pours, 'volume');
+  const byMix = k => r2(pours.reduce((a, r) => a + n(r.volume) * mixRatios(mixFor(r.projectId, r.element), g)[k], 0));
   const est = {
-    cement: r2(vol * g.cement), sand: r2(vol * g.sand), gravel: r2(vol * g.gravel),
-    steel: r2(pours.reduce((a, r) => a + n(r.volume) * (g.steel[r.element] ?? 100), 0)), water: r2(vol * g.water)
+    cement: byMix('cement'), sand: byMix('sand'), gravel: byMix('gravel'),
+    steel: r2(pours.reduce((a, r) => a + n(r.volume) * (g.steel[r.element] ?? 100), 0)), water: byMix('water')
   };
   const rows = [['أسمنت', 'cement', 'شكارة'], ['رمل', 'sand', 'م³'], ['سن/زلط', 'gravel', 'م³'], ['حديد تسليح', 'steel', 'كجم'], ['مياه', 'water', 'لتر']];
   const diff = (a, e) => { if (!e) return '—'; const p = (a - e) / e * 100; return `<span class="${Math.abs(p) <= 10 ? 'good' : p > 0 ? 'bad' : 'warn'}">${p > 0 ? '+' : ''}${p.toFixed(0)}%</span>`; };
@@ -2402,6 +2498,8 @@ function materialsBlock(f) {
       <div class="calc-grid" style="margin-bottom:10px">
         <label class="f"><span>حجم الخرسانة (م³)</span><input type="number" step="any" id="g-vol" value="${GUIDE_STATE.volume}" oninput="GUIDE_STATE.volume=this.value;calcGuide()"></label>
         <label class="f"><span>البند</span><select id="g-el" onchange="GUIDE_STATE.element=this.value;calcGuide()">${opts(Object.keys(g.steel), GUIDE_STATE.element)}</select></label>
+        <label class="f full"><span>الخلطة</span><select onchange="GUIDE_STATE.mixId=this.value;calcGuide()">${opts(Object.fromEntries((DB.MixDesigns || []).map(m => [m.id, `${m.name} — ${m.element}${m.projectId ? ' (' + projName(m.projectId) + ')' : ''}`])), GUIDE_STATE.mixId, 'النسب العامة (من غير خلطة)')}</select>
+          <em>${(DB.MixDesigns || []).length ? '' : 'لسه مفيش خلطات — '}<a href="#" onclick="go('mixes');return false">${(DB.MixDesigns || []).length ? 'الخلطات ←' : 'أضف خلطة'}</a></em></label>
       </div>
       <div class="calc-grid" id="g-res"></div>
       <details style="margin-top:12px"><summary class="small" style="cursor:pointer">تعديل النسب الاسترشادية (لكل 1 م³)</summary>
@@ -2416,7 +2514,7 @@ function materialsBlock(f) {
       </details>
     </div>
     ${isOwner() ? `<div class="card"><h3>الفعلي مقابل الاسترشادي ${pid ? '— ' + esc(projName(pid)) : '(كل المشاريع)'}</h3>
-      <p class="small muted" style="margin-top:-6px">الاسترشادي محسوب من إجمالي الصبات المسجلة (${qtyf(vol)} م³) × النسب</p>
+      <p class="small muted" style="margin-top:-6px">الاسترشادي محسوب من الصبات المسجلة (${qtyf(vol)} م³) × خلطة كل بند (ولو مفيش خلطة للبند بالنسب العامة)</p>
       <div class="tbl-wrap"><table><thead><tr><th>الخامة</th><th>وارد</th><th>المستخدم الفعلي</th><th>الاسترشادي</th><th>الفرق</th></tr></thead><tbody>
       ${rows.map(([l, k, u]) => `<tr><td>${l} <span class="small muted">(${u})</span></td><td class="num">${qtyf(inQty[k])}</td><td class="num"><b>${qtyf(used[k])}</b></td><td class="num">${qtyf(est[k])}</td><td>${diff(used[k], est[k])}</td></tr>`).join('')}
       <tr><td>طوب <span class="small muted">(ألف)</span></td><td class="num">${qtyf(inQty.bricks)}</td><td class="num"><b>${qtyf(used.bricks)}</b></td><td class="muted">—</td><td></td></tr>
@@ -2431,13 +2529,14 @@ function setRatio(path, val) {
 }
 function calcGuide() {
   const el = $('#g-res'); if (!el) return;
-  const g = guideRatios(), v = n(GUIDE_STATE.volume), st = g.steel[GUIDE_STATE.element] ?? 100;
+  const mix = (DB.MixDesigns || []).find(m => m.id === GUIDE_STATE.mixId);
+  const g = mixRatios(mix, guideRatios()), v = n(GUIDE_STATE.volume), st = g.steel[mix ? mix.element : GUIDE_STATE.element] ?? 100;
   const cards = [
     ['أسمنت', `${qtyf(r2(v * g.cement))} شكارة`, `≈ ${qtyf(r2(v * g.cement * 50 / 1000))} طن`],
     ['سن / زلط', `${qtyf(r2(v * g.gravel))} م³`, ''],
     ['رمل', `${qtyf(r2(v * g.sand))} م³`, ''],
-    ['حديد تسليح', `${qtyf(r2(v * st / 1000))} طن`, `${st} كجم/م³ (${GUIDE_STATE.element})`],
-    ['مياه', `${qtyf(r2(v * g.water))} لتر`, '']
+    ['حديد تسليح', `${qtyf(r2(v * st / 1000))} طن`, `${st} كجم/م³ (${mix ? mix.element : GUIDE_STATE.element})`],
+    ['مياه', `${qtyf(r2(v * g.water))} لتر`, mix ? `w/c ${qtyf(mix.wcRatio)}` : '']
   ];
   el.innerHTML = cards.map(([l, val, h]) => `<div class="res"><div class="l">${l}</div><div class="v num">${val}</div>${h ? `<div class="small muted">${h}</div>` : ''}</div>`).join('');
 }
@@ -2785,6 +2884,8 @@ function demoGetAll() {
   data.Projects = db.Projects.filter(p => ok(p.id) && !p.archived).map(p => ({ id: p.id, name: p.name, location: p.location, status: p.status, startDate: p.startDate }));
   data.Stages = db.Stages.filter(s => ok(s.projectId) && !db.Projects.some(p => p.id === s.projectId && p.archived)).map(s => ({ id: s.id, projectId: s.projectId, order: s.order, name: s.name, status: s.status, progress: s.progress }));
   me.sections.forEach(sh => data[sh] = db[sh].filter(r => r.createdBy === me.email));
+  const can = sh => me.sections.includes(sh) || (sh === 'MixDesigns' && me.sections.includes('MaterialsGuide'));
+  SHARED_SHEETS.forEach(sh => { if (can(sh)) data[sh] = db[sh].filter(r => !r.projectId || ok(r.projectId)); });
   if (me.sections.includes('Custodies')) data.Users = db.Users.filter(u => u.status === 'approved').map(u => ({ id: u.id, email: u.email, name: u.name, role: u.role, status: u.status }));
   me.custody = custodyLines(db, me.email);
   data.EditRequests = db.EditRequests.filter(q => q.createdBy === me.email);
@@ -2944,8 +3045,10 @@ function demoPost(b) {
   }
   if (!me.isOwner) {
     if (b.action !== 'add') throw new Error('الإجراء ده لصاحب الشركة بس');
-    if (!me.sections.includes(b.sheet) && !(b.sheet === 'Labor' && b.data.concreteId && me.sections.includes('Concrete'))) throw new Error('مش مسموح لك تسجّل في القسم ده');
-    if (!b.data.projectId || !(me.projects.includes('*') || me.projects.includes(b.data.projectId))) throw new Error('مش مسموح لك تسجّل على المشروع ده');
+    const can = me.sections.includes(b.sheet) || (b.sheet === 'MixDesigns' && me.sections.includes('MaterialsGuide'));
+    if (!can && !(b.sheet === 'Labor' && b.data.concreteId && me.sections.includes('Concrete'))) throw new Error('مش مسموح لك تسجّل في القسم ده');
+    const shared = SHARED_SHEETS.includes(b.sheet);
+    if ((!shared || b.data.projectId) && (!b.data.projectId || !(me.projects.includes('*') || me.projects.includes(b.data.projectId)))) throw new Error('مش مسموح لك تسجّل على المشروع ده');
     if (b.data.paidFrom && b.data.paidFrom !== me.email) throw new Error('تقدر تصرف من عهدتك بس');
   }
   let out;
