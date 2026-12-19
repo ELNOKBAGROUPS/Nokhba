@@ -245,7 +245,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--line);background:#fafaf7}
  * ============================================================ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbxD6a8kvXkwiAVIIw-bLjjna5-B4mlFgqWgAepS9cwG8PRtumLAPG9iumpFIlqhjAo3/exec';                 // مثال: https://script.google.com/macros/s/AKfycb.../exec
 const COMPANY_NAME = 'مجموعة النخبة';
-const APP_VERSION = '3.1';          // رقم نسخة الموقع — بيزيد مع كل تحديث
+const APP_VERSION = '3.2';          // رقم نسخة الموقع — بيزيد مع كل تحديث
 const GITHUB_REPO = 'ELNOKBAGROUPS/Nokhba';   // المستودع اللي الموقع مرفوع عليه (للتحديث من جوه الموقع)
 const COMPANY_SUB = 'للمقاولات والتصميمات المعمارية والإنشائية';
 const COMPANY_EN = 'MK Construction Group';
@@ -2826,7 +2826,7 @@ function payLines(p) {
   if (s.instapay) t += `إنستاباي: ${s.instapay}\n`;
   if (s.wallet) t += `محفظة / رقم: ${s.wallet}\n`;
   if (s.bank) t += `حساب بنكي: ${s.bank}\n`;
-  if (portalURL(p)) t += `\nبعد الدفع ادخل على الرابط ده واكتب دفعت كام ولمين وارفع صورة التحويل:\n${portalURL(p)}\n`;
+  if (portalURL(p)) t += `\nبعد الدفع ادخل على الرابط ده واكتب دفعت كام ولمين وارفع صورة التحويل:\n${portalURL(p)}\n${pinLine(p)}`;
   return t;
 }
 /** مشاريع العميل فيها دافع أقل من قيمة اللي اتنفذ — ومابعتناش مطالبة آخر ٧ أيام */
@@ -3575,10 +3575,12 @@ function downloadBackup() {
   toast('تم تنزيل النسخة الاحتياطية');
 }
 
-function demoClientView(token) {
+function demoClientView(token, pin) {
   const db = demoDB();
   const p = db.Projects.find(x => x.clientToken && x.clientToken === token);
   if (!p) throw new Error('الرابط ده مش شغال — اطلب رابط جديد من الشركة');
+  if (p.clientPin && !pin) throw new Error('NEED_PIN:اكتب كلمة السر');
+  if (p.clientPin && String(pin) !== String(p.clientPin)) throw new Error('BAD_PIN:كلمة السر غلط');
   const st = db.Stages.filter(s => s.projectId === p.id).sort((a, b) => n(a.order) - n(b.order));
   const key = st.some(x => n(x.price)) ? 'price' : st.some(x => n(x.budget)) ? 'budget' : '';
   const w = x => key ? n(x[key]) : 1, tw = st.reduce((a, x) => a + w(x), 0);
@@ -3597,6 +3599,7 @@ function demoClientView(token) {
 function demoClientPay(b) {
   const db = demoDB(), p = db.Projects.find(x => x.clientToken && x.clientToken === b.c);
   if (!p) throw new Error('الرابط ده مش شغال');
+  if (p.clientPin && String(b.pin) !== String(p.clientPin)) throw new Error('كلمة السر غلط');
   db.PaymentReports = db.PaymentReports || [];
   const now = new Date().toISOString();
   db.PaymentReports.push({ id: uuid(), projectId: p.id, date: b.date, amount: n(b.amount), method: b.method, payer: b.payer, toWhom: b.toWhom, note: b.note, photo: b.photo || '', kind: b.kind, status: 'pending', createdAt: now, updatedAt: now });
@@ -4145,7 +4148,7 @@ function stageUpdateText(p) {
     if (i.alloc && i.alloc.price) t += `💰 المتفق عليه للمرحلة: ${money(i.alloc.price)}\nالواصل منها: ${money(i.alloc.got)}\nالباقي: ${money(i.alloc.rest)}\n`;
   } else t += `\n🎉 كل المراحل خلصت\n`;
   if (prog !== null) t += `\n📊 إنجاز المشروع الكلي: ${qtyf(prog)}%\n`;
-  if (portalURL(p)) t += `\nتابع الموقع والصور:\n${portalURL(p)}\n`;
+  if (portalURL(p)) t += `\nتابع الموقع والصور:\n${portalURL(p)}\n${pinLine(p)}`;
   return t + `\nمع تحيات ${APPROVER_NAME}`;
 }
 /** مشاركة الرسالة مع صور المرحلة (على الموبايل بيفتح واتساب والصور مرفقة) */
@@ -4172,6 +4175,7 @@ async function shareWithPhotos(pid) {
 function waPhone(ph) { let d = String(ph || '').replace(/[^\d]/g, ''); if (d.startsWith('00')) d = d.slice(2); if (d.startsWith('0')) d = '2' + d; return d; }
 function waOpen(text, phone) { window.open(`https://wa.me/${phone ? waPhone(phone) : ''}?text=${encodeURIComponent(text)}`, '_blank'); }
 const portalURL = p => p.clientToken ? `${location.origin}${location.pathname}?c=${p.clientToken}` : '';
+const pinLine = p => p.clientToken && p.clientPin ? `🔒 كلمة السر: ${p.clientPin}\n` : '';
 function openWhatsApp(pid) {
   const p = DB.Projects.find(x => x.id === pid); if (!p) return;
   const s = projectSummary(pid), c = certificateData(pid), prog = projectProgress(pid);
@@ -4180,7 +4184,7 @@ function openWhatsApp(pid) {
   const head = `*${COMPANY_NAME}*\nمشروع: ${p.name}${p.location ? ' — ' + p.location : ''}\n`;
   const msgs = {
     stage: stageUpdateText(p),
-    progress: head + `نسبة الإنجاز: ${prog === null ? '—' : qtyf(prog) + '%'}\n${cur ? 'المرحلة الحالية: ' + cur.name + ' (' + qtyf(stageProg(cur)) + '%)\n' : ''}${portalURL(p) ? '\nتابع الموقع والصور من هنا:\n' + portalURL(p) : ''}`,
+    progress: head + `نسبة الإنجاز: ${prog === null ? '—' : qtyf(prog) + '%'}\n${cur ? 'المرحلة الحالية: ' + cur.name + ' (' + qtyf(stageProg(cur)) + '%)\n' : ''}${portalURL(p) ? '\nتابع الموقع والصور من هنا:\n' + portalURL(p) + '\n' + pinLine(p) : ''}`,
     statement: head + `إجمالي المتفق عليه: ${money(s.agreed)}\nالمدفوع: ${money(s.paid)}\n${c.noPrices ? 'المتبقي: ' + money(s.remaining) : (c.due >= 0 ? 'المستحق حسب المنفذ: ' : 'رصيد مقدم: ') + money(Math.abs(c.due))}\n\nمع تحيات ${APPROVER_NAME}`,
     report: last ? head + `تقرير يوم ${dateAr(last.date)}\n${last.stageId ? 'المرحلة: ' + stageName(last.stageId) + '\n' : ''}العمالة: ${last.workersCount || '—'}\n\nاللي اتعمل:\n${last.workDone || ''}${last.tomorrow ? '\n\nشغل بكره:\n' + last.tomorrow : ''}` : ''
   };
@@ -4208,10 +4212,12 @@ function openClientLink(pid) {
   const url = portalURL(p);
   $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this)$('#modal-root').innerHTML=''"><div class="modal" style="max-width:540px"><div class="mh"><h3>🔗 رابط متابعة العميل — ${esc(p.name)}</h3><button class="link gray" onclick="$('#modal-root').innerHTML=''">✕</button></div>
     <div class="mb">
-      <p class="small muted">العميل بيفتح الرابط من غير تسجيل دخول، ويشوف: نسبة الإنجاز، المراحل وصورها، <b>وحسابه</b> (قيمة اللي اتنفذ والمشتريات لحسابه واللي دفعه والمطلوب) وطرق الدفع، ويقدر يسجّل إنه دفع ويرفع صورة التحويل. <b>مش بيشوف مصروفاتك ولا مكسبك.</b></p>
+      <p class="small muted">العميل بيفتح الرابط ويكتب كلمة السر (مرة واحدة على موبايله)، ويشوف: نسبة الإنجاز، المراحل وصورها، <b>وحسابه</b> (قيمة اللي اتنفذ والمشتريات لحسابه واللي دفعه والمطلوب) وطرق الدفع، ويقدر يسجّل إنه دفع ويرفع صورة التحويل. <b>مش بيشوف مصروفاتك ولا مكسبك.</b></p>
       ${url ? `<div class="alert g" style="word-break:break-all;direction:ltr;text-align:left">${esc(url)}</div>
+        <div class="alert ${p.clientPin ? 'g' : 'a'}" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">${p.clientPin ? `🔒 كلمة السر: <b style="font-size:20px;letter-spacing:3px">${esc(p.clientPin)}</b>` : '⚠ الرابط ده مالوش كلمة سر — أي حد معاه الرابط يقدر يفتحه'}
+          <span style="display:flex;gap:6px"><input id="cl-pin" inputmode="numeric" placeholder="رقم جديد" style="width:110px" maxlength="8"><button class="btn sec" onclick="setClientPin('${p.id}')">${p.clientPin ? 'تغيير' : 'حط كلمة سر'}</button></span></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn" onclick="navigator.clipboard&&navigator.clipboard.writeText('${esc(url)}').then(()=>toast('اتنسخ الرابط'))">📋 نسخ الرابط</button>
+          <button class="btn" onclick="copyClientLink('${p.id}')">📋 نسخ الرابط${p.clientPin ? ' وكلمة السر' : ''}</button>
           <button class="btn sec" onclick="window.open('${esc(url)}','_blank')">👁 معاينة زي العميل</button>
           <button class="btn sec" onclick="openWhatsApp('${p.id}')">💬 ابعته واتساب</button>
           <button class="btn sec" onclick="setClientToken('${p.id}', true)">🔄 رابط جديد (يلغي القديم)</button>
@@ -4222,7 +4228,18 @@ function openClientLink(pid) {
 }
 async function setClientToken(pid, on) {
   if (!on && !confirm('العميل مش هيقدر يفتح الرابط تاني. كمّل؟')) return;
-  try { await saveRecord('Projects', { clientToken: on ? newToken() : '' }, pid); openClientLink(pid); } catch (e) { toast(e.message, true); }
+  try { await saveRecord('Projects', on ? { clientToken: newToken(), clientPin: newPin() } : { clientToken: '', clientPin: '' }, pid); openClientLink(pid); } catch (e) { toast(e.message, true); }
+}
+function newPin() { const a = new Uint32Array(1); crypto.getRandomValues(a); return String(1000 + a[0] % 9000); }
+async function setClientPin(pid) {
+  const v = ($('#cl-pin').value || '').trim().replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+  if (!/^[1-9]\d{3,7}$/.test(v)) return toast('كلمة السر لازم تكون أرقام بس، من ٤ لـ ٨ أرقام، ومتبدأش بصفر', true);
+  try { await saveRecord('Projects', { clientPin: v }, pid); toast('اتغيرت كلمة السر — ابعتها للعميل'); openClientLink(pid); } catch (e) { toast(e.message, true); }
+}
+function copyClientLink(pid) {
+  const p = DB.Projects.find(x => x.id === pid); if (!p) return;
+  const t = portalURL(p) + (p.clientPin ? '\nكلمة السر: ' + p.clientPin : '');
+  navigator.clipboard && navigator.clipboard.writeText(t).then(() => toast('اتنسخ'));
 }
 
 /** صفحة العميل: حسابه (اللي اتنفذ − اللي دفعه) + طرق الدفع + تسجيل إنه دفع بصورة التحويل */
@@ -4267,13 +4284,30 @@ async function submitClientPay() {
   $('#cp-go').disabled = true; $('#cp-go').textContent = 'جارِ الإرسال...';
   try {
     const photo = f ? await compressImage(f, 1400, 0.72) : '';
-    const body = { action: 'clientPay', c: CLIENT_TOKEN, amount, method, date: $('#cp-d').value, toWhom: $('#cp-to').value, payer: $('#cp-payer').value, note: $('#cp-n').value, kind: $('#cp-k') ? $('#cp-k').value : 'stages', photo, mime: 'image/jpeg' };
+    const body = { action: 'clientPay', c: CLIENT_TOKEN, pin: window.__pin || clientPin(), amount, method, date: $('#cp-d').value, toWhom: $('#cp-to').value, payer: $('#cp-payer').value, note: $('#cp-n').value, kind: $('#cp-k') ? $('#cp-k').value : 'stages', photo, mime: 'image/jpeg' };
     if (DEMO) demoClientPay(body);
     else { const res = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) }); const j = await res.json(); if (!j.ok) throw new Error(j.error); }
     $('#modal-root').innerHTML = '';
     alert('اتبعت للشركة ✓ — هيتراجع ويتأكد وصول الفلوس');
     clientPortal(CLIENT_TOKEN);
   } catch (e) { err(e.message || 'حصل خطأ'); $('#cp-go').disabled = false; $('#cp-go').textContent = 'إرسال للشركة'; }
+}
+const pinKey = t => 'cpin_' + t;
+function clientPin() { try { return localStorage.getItem(pinKey(CLIENT_TOKEN)) || ''; } catch { return ''; } }
+function pinScreen(msg) {
+  $('#app').innerHTML = `<div class="card" style="max-width:380px;margin:40px auto;text-align:center"><h3>🔒 ادخل كلمة السر</h3>
+    <p class="small muted">كلمة السر بتوصلك من الشركة مع الرابط</p>
+    ${msg && msg !== 'اكتب كلمة السر' ? `<div class="err">${esc(msg)}</div>` : ''}
+    <input id="pin-in" inputmode="numeric" maxlength="8" style="font-size:24px;text-align:center;letter-spacing:6px;width:100%;margin:10px 0" onkeydown="if(event.key==='Enter')submitPin()">
+    <button class="btn" style="width:100%" onclick="submitPin()">دخول</button></div>`;
+  setTimeout(() => $('#pin-in') && $('#pin-in').focus(), 50);
+}
+function submitPin() {
+  const v = ($('#pin-in').value || '').trim().replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+  if (!v) return;
+  try { localStorage.setItem(pinKey(CLIENT_TOKEN), v); } catch {}
+  window.__pin = v;
+  clientPortal(CLIENT_TOKEN);
 }
 async function clientPortal(token) {
   document.body.classList.add('portal');
@@ -4285,9 +4319,12 @@ async function clientPortal(token) {
   $('#app').innerHTML = '<div class="card" style="text-align:center;padding:40px">جارِ التحميل...</div>';
   let d;
   try {
-    if (DEMO) d = demoClientView(token);
-    else { const res = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'clientView', c: token }) }); const j = await res.json(); if (!j.ok) throw new Error(j.error); d = j.data; }
-  } catch (e) { $('#app').innerHTML = `<div class="card" style="text-align:center;padding:40px"><h3>${esc(e.message || 'حصل خطأ')}</h3></div>`; return; }
+    const pin = window.__pin || clientPin();
+    if (DEMO) d = demoClientView(token, pin);
+    else { const res = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'clientView', c: token, pin }) }); const j = await res.json(); if (!j.ok) throw new Error(j.error); d = j.data; }
+  } catch (e) {
+    const m = String(e.message || '');
+    if (/^(NEED_PIN|BAD_PIN):/.test(m)) { try { localStorage.removeItem(pinKey(token)); } catch {} window.__pin = ''; return pinScreen(m.replace(/^\w+:/, '')); } $('#app').innerHTML = `<div class="card" style="text-align:center;padding:40px"><h3>${esc(e.message || 'حصل خطأ')}</h3></div>`; return; }
   const cur = d.stages.find(x => x.progress < 100);
   const done = d.stages.filter(x => x.progress >= 100).length;
   $('#app').innerHTML = `
