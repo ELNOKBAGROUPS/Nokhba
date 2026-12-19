@@ -245,7 +245,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--line);background:#fafaf7}
  * ============================================================ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbxD6a8kvXkwiAVIIw-bLjjna5-B4mlFgqWgAepS9cwG8PRtumLAPG9iumpFIlqhjAo3/exec';                 // مثال: https://script.google.com/macros/s/AKfycb.../exec
 const COMPANY_NAME = 'مجموعة النخبة';
-const APP_VERSION = '2.8';          // رقم نسخة الموقع — بيزيد مع كل تحديث
+const APP_VERSION = '2.9';          // رقم نسخة الموقع — بيزيد مع كل تحديث
 const GITHUB_REPO = 'ELNOKBAGROUPS/Nokhba';   // المستودع اللي الموقع مرفوع عليه (للتحديث من جوه الموقع)
 const COMPANY_SUB = 'للمقاولات والتصميمات المعمارية والإنشائية';
 const COMPANY_EN = 'MK Construction Group';
@@ -259,7 +259,7 @@ const CURRENCY = 'ج.م';
 /* ============================================================
  *  القوائم الثابتة
  * ============================================================ */
-const SHEET_NAMES = ['CollectionTasks','Contacts','MixDesigns','DailyReports','Custodies','EditRequests','Users','Recurring','Payouts','Stages','Projects','ClientPayments','ClientPurchases','MaterialsGuide','Labor','Concrete','DailyExpenses','FixedExpenses','ToolsAndWood'];
+const SHEET_NAMES = ['Rentals','CollectionTasks','Contacts','MixDesigns','DailyReports','Custodies','EditRequests','Users','Recurring','Payouts','Stages','Projects','ClientPayments','ClientPurchases','MaterialsGuide','Labor','Concrete','DailyExpenses','FixedExpenses','ToolsAndWood'];
 
 const CONTRACT_TYPES = {
   floor_lump: 'مقطوعية للدور (سقف وأعمدة)',
@@ -297,8 +297,18 @@ const POUR_ELEMENTS = ['أعمدة', 'سقف', 'قواعد'];
 const POUR_METHODS = ['أنفار', 'خلاطة نحلة', 'بامب'];
 const DAILY_CATS = ['فطار وغدا (إعاشة)', 'مواصلات', 'دخان (سجاير ومشروبات)', 'نقل عدة (مشال ونقل)'];
 const FIXED_TYPES = ['مرتب مهندس', 'إيجار المخزن', 'إيجار المكتب', 'مصروف ثابت آخر'];
-const EXIST_OP = 'عدة موجودة';   // تسجيل عدة موجودة فعلاً في الشغل (من غير شراء)
-const TOOL_OPS = { [EXIST_OP]: 1, 'شراء جديد': 1, 'نقل بين المواقع': 0, 'مستهلكات': 0, 'صيانة': 0, 'بنزين / سولار': 0, 'تغيير زيت': 0, 'قطع غيار': 0, 'صرف / هالك': -1 };
+const EXIST_OP = 'عدة موجودة';
+const RENT_IN_OP = 'إيجار عدة من بره';   // عدة مأجّرينها من حد (مصروف على الموقع)
+const RENT_UNITS = ['يوم', 'أسبوع', 'شهر'];
+/** عدد الأيام/الأسابيع/الشهور بين تاريخين */
+function rentPeriodsFrom(from, to, unit) {
+  if (!from || !to) return 0;
+  const days = Math.round((new Date(to) - new Date(from)) / 864e5) + 1;
+  if (days <= 0) return 0;
+  return unit === 'شهر' ? Math.ceil(days / 30) : unit === 'أسبوع' ? Math.ceil(days / 7) : days;
+}
+const rentPeriodsOf = v => n(v.rentPeriods) || rentPeriodsFrom(v.date, v.endDate || (v.returnedAt ? String(v.returnedAt).slice(0, 10) : ''), v.rentUnit);   // تسجيل عدة موجودة فعلاً في الشغل (من غير شراء)
+const TOOL_OPS = { [RENT_IN_OP]: 0, [EXIST_OP]: 1, 'شراء جديد': 1, 'نقل بين المواقع': 0, 'مستهلكات': 0, 'صيانة': 0, 'بنزين / سولار': 0, 'تغيير زيت': 0, 'قطع غيار': 0, 'صرف / هالك': -1 };
 /** المعدات اللي بتحتاج تشغيل وصيانة — عملياتها: بنزين، زيت، صيانة، قطع غيار */
 const EQUIP_CAT = 'المعدات (تشغيل وصيانة)';
 const EQUIP_OPS = ['بنزين / سولار', 'تغيير زيت', 'صيانة', 'قطع غيار'];
@@ -307,7 +317,7 @@ const MOVE_OP = 'نقل بين المواقع';
 const NO_COST_OPS = ['صرف / هالك', MOVE_OP, EXIST_OP];
 const MAINT_OPS = ['صيانة', 'قطع غيار', 'بنزين / سولار', 'تغيير زيت'];   // تاب صيانة العدة والمعدات
 /** العمليات اللي ليها تاب لوحدها (مش بتظهر في «المخزن والعدة») */
-const OWN_TAB_OPS = [MOVE_OP, EXIST_OP, ...MAINT_OPS];
+const OWN_TAB_OPS = [MOVE_OP, EXIST_OP, RENT_IN_OP, ...MAINT_OPS];
 const TOOL_CATS = {
   'مستهلكات ومشتريات عدة': ['مسامير', 'عوقة', 'ميزان خيط', 'ميزان مياه', 'خرطوم مياه للميزان', 'عتلة للفك', 'كوزلك بلاستيك'],
   'الأخشاب والشدات المعدنية': ['ألواح خشب (تزانة)', 'عروق خشب', 'جاكات حديدية', 'خشب تزانة'],
@@ -345,11 +355,11 @@ let ME = null;                       // المستخدم الحالي وصلاح
 let ID_TOKEN = (() => { try { return localStorage.getItem('sess') || ''; } catch { return ''; } })();   // جلسة الدخول (اسم مستخدم + كلمة مرور)
 const isOwner = () => !!(ME && ME.isOwner);
 const ROLES = ['مهندس', 'مشرف', 'محاسب'];
-const ENTRY_SHEETS = ['DailyReports', 'Labor', 'Concrete', 'MaterialsGuide', 'MixDesigns', 'DailyExpenses', 'ToolsAndWood', 'ClientPurchases', 'ClientPayments', 'FixedExpenses', 'Custodies', 'Contacts'];
+const ENTRY_SHEETS = ['DailyReports', 'Labor', 'Concrete', 'MaterialsGuide', 'MixDesigns', 'DailyExpenses', 'ToolsAndWood', 'ClientPurchases', 'ClientPayments', 'FixedExpenses', 'Custodies', 'Contacts', 'Rentals'];
 const SHARED_SHEETS = ['Contacts', 'MixDesigns'];
 const canSheet = sh => isOwner() || (ME && (ME.sections.includes(sh) || (sh === 'MixDesigns' && ME.sections.includes('MaterialsGuide'))));
-const SHEET_SECTION = { Contacts: 'contacts', MixDesigns: 'mixes', DailyReports: 'reports', Custodies: 'custody', Labor: 'labor', Concrete: 'concrete', MaterialsGuide: 'materials', DailyExpenses: 'daily', ToolsAndWood: 'tools', ClientPurchases: 'purchases', ClientPayments: 'payments', FixedExpenses: 'fixed' };
-const SHEET_LABEL = { Contacts: 'دليل الصنايعية والموردين', MixDesigns: 'خلطات المتر المكعب', DailyReports: 'التقرير اليومي', Custodies: 'العهدة', Labor: 'اليوميات والعمالة', Concrete: 'الصبة', MaterialsGuide: 'المون', DailyExpenses: 'النثريات والإعاشة', ToolsAndWood: 'العدة والأخشاب', ClientPurchases: 'مشتريات لحساب العميل', ClientPayments: 'دفعات العملاء', FixedExpenses: 'المصروفات الثابتة' };
+const SHEET_SECTION = { Rentals: 'rentout', Contacts: 'contacts', MixDesigns: 'mixes', DailyReports: 'reports', Custodies: 'custody', Labor: 'labor', Concrete: 'concrete', MaterialsGuide: 'materials', DailyExpenses: 'daily', ToolsAndWood: 'tools', ClientPurchases: 'purchases', ClientPayments: 'payments', FixedExpenses: 'fixed' };
+const SHEET_LABEL = { Rentals: 'عدة بنأجّرها لحد', Contacts: 'دليل الصنايعية والموردين', MixDesigns: 'خلطات المتر المكعب', DailyReports: 'التقرير اليومي', Custodies: 'العهدة', Labor: 'اليوميات والعمالة', Concrete: 'الصبة', MaterialsGuide: 'المون', DailyExpenses: 'النثريات والإعاشة', ToolsAndWood: 'العدة والأخشاب', ClientPurchases: 'مشتريات لحساب العميل', ClientPayments: 'دفعات العملاء', FixedExpenses: 'المصروفات الثابتة' };
 const ROLE_SECTIONS = {
   'مهندس': ['DailyReports', 'Labor', 'Concrete', 'MaterialsGuide', 'MixDesigns', 'DailyExpenses', 'Contacts'],
   'مشرف': ['DailyReports', 'Labor', 'Concrete', 'MaterialsGuide', 'DailyExpenses', 'ToolsAndWood', 'Contacts'],
@@ -1247,10 +1257,104 @@ SECTIONS.stock = {
   top: () => stockBlock()
 };
 
+/* ---------- إيجار العدة ---------- */
+const rentStatus = r => r.returnedAt ? `<span class="badge g">رجعت ${dateAr(String(r.returnedAt).slice(0, 10))}</span>`
+  : r.endDate && r.endDate < today() ? `<span class="badge r">عدّت ميعادها (${dateAr(r.endDate)})</span>` : `<span class="badge b">شغالة${r.endDate ? ' لحد ' + dateAr(r.endDate) : ''}</span>`;
+const rentPeriodField = () => ({ k: 'rentPeriods', labelFn: v => `المدة (عدد ${v.rentUnit === 'شهر' ? 'الشهور' : v.rentUnit === 'أسبوع' ? 'الأسابيع' : 'الأيام'})`, label: 'المدة', type: 'number',
+  hintFn: v => v.date && v.endDate ? `من التاريخين: ${rentPeriodsFrom(v.date, v.endDate, v.rentUnit)} ${v.rentUnit || 'يوم'} — سيبها فاضية وهتتحسب لوحدها` : 'لو كتبت تاريخ النهاية بتتحسب لوحدها' });
+async function markReturned(sheet, id) {
+  if (!confirm('العدة رجعت النهارده؟')) return;
+  const r = DB[sheet].find(x => x.id === id), patch = { returnedAt: today() };
+  if (!n(r.rentPeriods)) patch.rentPeriods = rentPeriodsFrom(r.date, today(), r.rentUnit) || 1;
+  if (sheet === 'ToolsAndWood') patch.total = r2(n(r.qty) * n(r.unitCost) * patch.rentPeriods || n(r.total));
+  else patch.total = r2(n(r.qty) * n(r.rate) * (patch.rentPeriods || n(r.rentPeriods)) || n(r.total));
+  try { await saveRecord(sheet, patch, id); render(); } catch (e) { alert(e.message); }
+}
+
+/** عدة مأجّرينها من حد تاني — مصروف على الموقع اللي راحت له */
+SECTIONS.rentin = {
+  sheet: 'ToolsAndWood', title: 'عدة مأجّرة من بره', add: 'تسجيل عدة مأجّرة',
+  sub: 'العدة اللي بتأجّرها من حد تاني: من مين، رايحة أنهي موقع، المدة، بكام، والعدد — الإيجار بيتحسب مصروف على الموقع، والباقي للمؤجّر بيظهر في المديونيات',
+  rowFilter: r => r.operation === RENT_IN_OP,
+  initValues: v => { v.operation = RENT_IN_OP; v.rentUnit = 'يوم'; },
+  fields: [...toolBaseFields(),
+    { k: 'qty', label: 'العدد', type: 'number', def: 1, required: true },
+    { k: 'supplier', label: 'مأجّرة من مين', dl: 'sup', required: true, hint: 'لو مسجّل في الدليل بيظهر رقمه' },
+    { ...F.project(false, STORE), label: 'رايحة أنهي موقع' },
+    { k: 'date', label: 'من تاريخ', type: 'date', def: today, required: true, section: 'مدة الإيجار' },
+    { k: 'endDate', label: 'لحد تاريخ (متوقع)', type: 'date' },
+    { k: 'rentUnit', label: 'الإيجار بـ', type: 'select', options: RENT_UNITS, def: 'يوم', redraw: true },
+    rentPeriodField(),
+    { k: 'unitCost', labelFn: v => `سعر ال${v.rentUnit || 'يوم'} للقطعة`, label: 'السعر', type: 'number', required: true, section: 'الحساب' },
+    { k: 'total', label: 'إجمالي الإيجار', type: 'number', calc: v => r2(n(v.qty) * n(v.unitCost) * (rentPeriodsOf(v) || 1)) },
+    F.paid('paid', 'المدفوع للمؤجّر (وصله)'), F.paidFrom(), F.due(),
+    F.stage(),
+    F.notes()],
+  beforeSave: v => { v.operation = RENT_IN_OP; if (!n(v.rentPeriods)) v.rentPeriods = rentPeriodsOf(v) || 1; return fixOther(v); },
+  columns: [
+    { k: 'item', label: 'العدة', fmt: r => `<b>${esc(r.item)}</b> <span class="num">× ${qtyf(r.qty)}</span>` },
+    { k: 'supplier', label: 'من مين', fmt: r => contactLink(r.supplier || '') },
+    { k: 'projectId', label: 'رايحة فين', fmt: r => `<b>${esc(locName(r.projectId))}</b>` + stageTag(r) },
+    { k: 'date', label: 'المدة', fmt: r => `${dateAr(r.date)} ← ${r.endDate ? dateAr(r.endDate) : '؟'}<div class="small muted">${qtyf(rentPeriodsOf(r))} ${esc(r.rentUnit || 'يوم')} × ${money(r.unitCost, false)}</div>` },
+    { k: 'total', label: 'الإيجار', money: true, total: true },
+    { k: 'paid', label: 'الباقي للمؤجّر', fmt: r => remainTag(r, 'ToolsAndWood') || (n(r.total) ? '<span class="small good">مدفوع</span>' : '') },
+    { k: 'returnedAt', label: 'الحالة', fmt: r => rentStatus(r) }
+  ],
+  extraActions: r => r.returnedAt ? '' : `<button class="link" onclick="markReturned('ToolsAndWood','${r.id}')">↩ رجعت</button>`,
+  sort: (a, b) => (a.returnedAt ? 1 : 0) - (b.returnedAt ? 1 : 0) || String(b.date).localeCompare(String(a.date))
+};
+
+/** عدة بتاعتنا بنأجّرها لحد تاني — دخل للشركة */
+SECTIONS.rentout = {
+  sheet: 'Rentals', title: 'عدة بنأجّرها لحد', add: 'تسجيل عدة مأجّرة لحد',
+  sub: 'العدة بتاعتك اللي بتأجّرها لحد: مأجّرة لمين، رايحة أنهي موقع، المدة، بكام، والعدد — وهي برّه بتتخصم من مكانها لحد ما ترجع',
+  noProjectFilter: true, noProjectReq: true,
+  initValues: v => { v.rentUnit = 'يوم'; },
+  fields: [...toolBaseFields(),
+    { k: 'qty', label: 'العدد', type: 'number', def: 1, required: true, hintFn: v => v.item && v.item !== OTHER ? `الموجود في ${locName(v.fromLocation || '')}: ${qtyf(stockAt(v.item, '', v.fromLocation || '', FORM && FORM.recId))}` : '' },
+    { k: 'fromLocation', label: 'طالعة من (مكانها عندنا)', type: 'location', redraw: true },
+    { k: 'renter', label: 'مأجّرة لمين', dl: 'sup', required: true },
+    { k: 'renterPhone', label: 'تليفونه', type: 'tel' },
+    { k: 'site', label: 'رايحة أنهي موقع', hint: 'مكان شغل اللي أجّرها' },
+    { k: 'date', label: 'من تاريخ', type: 'date', def: today, required: true, section: 'مدة الإيجار' },
+    { k: 'endDate', label: 'لحد تاريخ (متوقع)', type: 'date' },
+    { k: 'rentUnit', label: 'الإيجار بـ', type: 'select', options: RENT_UNITS, def: 'يوم', redraw: true },
+    rentPeriodField(),
+    { k: 'rate', labelFn: v => `سعر ال${v.rentUnit || 'يوم'} للقطعة`, label: 'السعر', type: 'number', required: true, section: 'الحساب' },
+    { k: 'total', label: 'إجمالي الإيجار', type: 'number', calc: v => r2(n(v.qty) * n(v.rate) * (rentPeriodsOf(v) || 1)) },
+    { k: 'received', label: 'استلمنا منه كام', type: 'number' },
+    { k: 'receivedBy', label: 'الفلوس مع مين', type: 'select', optionsFn: () => paidFromOptions(), blank: 'خزينة الشركة', show: v => n(v.received) > 0 },
+    F.due(),
+    F.notes()],
+  validate: v => {
+    const avail = stockAt(v.item, '', v.fromLocation || '', FORM.recId);
+    if (!FORM.recId && n(v.qty) > avail + 0.0001) return `الموجود من ${v.item} في ${locName(v.fromLocation)} = ${qtyf(avail)} بس — سجّلها الأول في «العدة ومكانها»`;
+    return '';
+  },
+  beforeSave: v => { if (!n(v.rentPeriods)) v.rentPeriods = rentPeriodsOf(v) || 1; return fixOther(v); },
+  columns: [
+    { k: 'item', label: 'العدة', fmt: r => `<b>${esc(r.item)}</b> <span class="num">× ${qtyf(r.qty)}</span><div class="small muted">من ${esc(locName(r.fromLocation))}</div>` },
+    { k: 'renter', label: 'لمين', fmt: r => `${contactLink(r.renter || '')}${r.renterPhone ? ` <a href="tel:${esc(r.renterPhone)}" class="small">📞 ${esc(r.renterPhone)}</a>` : ''}` },
+    { k: 'site', label: 'رايحة فين', fmt: r => esc(r.site || '—') },
+    { k: 'date', label: 'المدة', fmt: r => `${dateAr(r.date)} ← ${r.endDate ? dateAr(r.endDate) : '؟'}<div class="small muted">${qtyf(rentPeriodsOf(r))} ${esc(r.rentUnit || 'يوم')} × ${money(r.rate, false)}</div>` },
+    { k: 'total', label: 'الإيجار', money: true, total: true },
+    { k: 'received', label: 'استلمنا', money: true, total: true },
+    { k: 'rest', label: 'الباقي عنده', fmt: r => { const x = r2(n(r.total) - n(r.received)); return x > 0 ? `<span class="bad">${money(x, false)}</span>` : '<span class="small good">خالص</span>'; } },
+    { k: 'returnedAt', label: 'الحالة', fmt: r => rentStatus(r) }
+  ],
+  extraActions: r => r.returnedAt ? '' : `<button class="link" onclick="markReturned('Rentals','${r.id}')">↩ رجعت</button>`,
+  sort: (a, b) => (a.returnedAt ? 1 : 0) - (b.returnedAt ? 1 : 0) || String(b.date).localeCompare(String(a.date)),
+  top: () => { const R = DB.Rentals || [], out = R.filter(r => !r.returnedAt); const due = r2(sum(R, 'total') - sum(R, 'received'));
+    return `<div class="kpis"><div class="kpi"><div class="l">عدة برّه دلوقتي</div><div class="v num">${qtyf(sum(out, 'qty'))}</div></div>
+      <div class="kpi"><div class="l">إجمالي الإيجارات</div><div class="v num">${money(sum(R, 'total'))}</div></div>
+      <div class="kpi"><div class="l">استلمنا</div><div class="v num good">${money(sum(R, 'received'))}</div></div>
+      <div class="kpi"><div class="l">لينا عند الناس</div><div class="v num ${due > 0 ? 'bad' : ''}">${money(due)}</div></div></div>`; }
+};
+
 const TABS = [
   ['dashboard', 'لوحة التحكم'], ['debts', 'المديونيات والتنبيهات'], ['projects', 'المشاريع والاتفاقات'], ['stages', 'مراحل التنفيذ'], ['reports', 'التقارير اليومية'], ['payments', 'الدفعات والعملاء'], ['collections', 'تحصيل من العملاء'],
   ['custody', 'العهدة'], ['purchases', 'مشتريات لحساب العميل'], ['materials', 'المون (استرشادي)'], ['mixes', 'خلطات المتر المكعب'], ['contacts', 'دليل الصنايعية والموردين'], ['labor', 'اليوميات والعمالة'],
-  ['concrete', 'الصبة'], ['daily', 'النثريات والإعاشة'], ['fixed', 'المصروفات الثابتة'], ['recurring', 'الالتزامات الشهرية'], ['tools', 'المخزن والعدة'], ['stock', 'العدة ومكانها'], ['transfers', 'نقل العدة'], ['maint', 'صيانة العدة']
+  ['concrete', 'الصبة'], ['daily', 'النثريات والإعاشة'], ['fixed', 'المصروفات الثابتة'], ['recurring', 'الالتزامات الشهرية'], ['tools', 'المخزن والعدة'], ['stock', 'العدة ومكانها'], ['transfers', 'نقل العدة'], ['maint', 'صيانة العدة'], ['rentin', 'عدة مأجّرة من بره'], ['rentout', 'عدة بنأجّرها لحد']
 ];
 
 function contractDetail(r) {
@@ -1268,14 +1372,14 @@ function getF(id) { return FILTERS[id] ||= { projectId: '', from: '', to: '', q:
 
 function visibleTabs() {
   if (isOwner()) return [...TABS, ['requests', 'طلبات التعديل'], ['users', 'المستخدمين']];
-  return [['dashboard', 'الرئيسية'], ...TABS.filter(([id]) => ME && Object.keys(SHEET_SECTION).some(sh => (SHEET_SECTION[sh] === id || (['transfers', 'maint', 'stock'].includes(id) && sh === 'ToolsAndWood')) && canSheet(sh)))];
+  return [['dashboard', 'الرئيسية'], ...TABS.filter(([id]) => ME && Object.keys(SHEET_SECTION).some(sh => (SHEET_SECTION[sh] === id || (['transfers', 'maint', 'stock', 'rentin'].includes(id) && sh === 'ToolsAndWood')) && canSheet(sh)))];
 }
 const tabAllowed = id => visibleTabs().some(([t]) => t === id);
 const TAB_GROUPS = [
   ['main', '🏠 الرئيسية', ['dashboard', 'debts']],
   ['proj', '🏗 المشاريع', ['projects', 'stages', 'reports', 'payments', 'collections', 'purchases']],
   ['exp', '👷 المصروفات', ['labor', 'concrete', 'daily', 'materials', 'mixes', 'tools']],
-  ['move', '🧰 العدة', ['stock', 'transfers', 'maint']],
+  ['move', '🧰 العدة', ['stock', 'transfers', 'maint', 'rentin', 'rentout']],
   ['dir', '📇 الدليل', ['contacts']],
   ['money', '💰 الفلوس', ['custody', 'fixed', 'recurring']],
   ['admin', '⚙ الإدارة', ['requests', 'users']]
@@ -1394,7 +1498,8 @@ function openForm(id, recId, preset) {
   if (!rec && !isOwner() && 'projectId' in values && !values.projectId && activeProjects().length === 1) values.projectId = activeProjects()[0].id;
   if (!rec && S.initValues) S.initValues(values);
   // القيم الافتراضية للقوائم المرتبطة
-  S.fields.forEach(fd => { if (fd.optionsFn && !values[fd.k]) { const o = fd.optionsFn(values) || {}; values[fd.k] = (Array.isArray(o) ? o[0] : Object.keys(o)[0]) || ''; } });
+  S.fields.forEach(fd => { if (fd.optionsFn && fd.blank === undefined && !values[fd.k]) {   // اللي ليه اختيار فاضي (زي «خزينة الشركة») يفضل فاضي
+    const o = fd.optionsFn(values) || {}; values[fd.k] = (Array.isArray(o) ? o[0] : Object.keys(o)[0]) || ''; } });
   // القوائم الإجبارية بدون اختيار فارغ: القيمة الابتدائية = أول اختيار (مطابقة لما يظهر في الشاشة)
   S.fields.forEach(fd => {
     if (fd.type === 'select' && fd.required && !fd.optionsFn && !values[fd.k]) {
@@ -1487,7 +1592,7 @@ function formSet(k, val, structural) {
   FORM.values[k] = val;
   const S = SECTIONS[FORM.id];
   const fd = S.fields.find(x => x.k === k);
-  if (fd && fd.onchange) { const dep = S.fields.find(x => x.k === fd.onchange); const o = dep.optionsFn(FORM.values) || {}; FORM.values[dep.k] = (Array.isArray(o) ? o[0] : Object.keys(o)[0]) || ''; }
+  if (fd && fd.onchange) { const dep = S.fields.find(x => x.k === fd.onchange); if (dep.blank !== undefined) FORM.values[dep.k] = ''; else { const o = dep.optionsFn(FORM.values) || {}; FORM.values[dep.k] = (Array.isArray(o) ? o[0] : Object.keys(o)[0]) || ''; } }
   // عند تغيير المشروع: المرحلة لازم تكون من مراحل نفس المشروع
   if (k === 'projectId' && 'stageId' in FORM.values && !stagesOf(val).some(s => s.id === FORM.values.stageId)) FORM.values.stageId = '';
   if ((structural || fd?.type === 'stage') && (fd?.redraw || fd?.type === 'select' || fd?.type === 'project' || fd?.type === 'location' || fd?.type === 'stage')) { drawForm(); return; }
@@ -1989,6 +2094,8 @@ function custodyLines(db, email) {
   });
   (db.CollectionTasks || []).filter(t => t.status === 'confirmed' && same(t.assigneeEmail)).forEach(t =>
     L.push({ date: t.collectedDate, kind: 'تحصيل من العميل', desc: `${projName(t.projectId)}${t.reportNote ? ' — ' + t.reportNote : ''}`, inn: n(t.collectedAmount), out: 0 }));
+  (db.Rentals || []).filter(r => same(r.receivedBy) && n(r.received) > 0).forEach(r =>
+    L.push({ date: r.date, kind: 'إيجار عدة', desc: `${r.item} — ${r.renter || ''}`, inn: n(r.received), out: 0 }));
   db.ClientPurchases.filter(r => r.status === 'collected' && same(r.collectedBy)).forEach(r =>
     L.push({ date: r.collectedDate, kind: 'تحصيل مشتريات', desc: `${r.item} — من ${r.collectedFrom || 'العميل'}`, inn: n(r.collectedAmount || r.cost), out: 0 }));
   const alloc = {};
@@ -2014,7 +2121,7 @@ function withBal(L) {
   return L;
 }
 const custodySum = L => ({ inn: r2(sum(L, 'inn')), out: r2(sum(L, 'out')), bal: r2(sum(L, 'inn') - sum(L, 'out')),
-  received: r2(sum(L.filter(l => l.kind === 'استلام عهدة'), 'inn')), collected: r2(sum(L.filter(l => l.kind === 'تحصيل مشتريات' || l.kind === 'تحصيل من العميل'), 'inn')),
+  received: r2(sum(L.filter(l => l.kind === 'استلام عهدة'), 'inn')), collected: r2(sum(L.filter(l => l.kind === 'تحصيل مشتريات' || l.kind === 'تحصيل من العميل' || l.kind === 'إيجار عدة'), 'inn')),
   spent: r2(sum(L.filter(l => l.kind === 'صرف' || l.kind === 'سداد مديونية'), 'out')), returned: r2(sum(L.filter(l => l.kind === 'رد عهدة'), 'out')) });
 
 const custPending = c => c.status === 'pending';
@@ -2128,7 +2235,8 @@ function recPayables(sheet, r) {
     add('carpPaid', r.carpentersCost, r.carpName || 'نجارين الصبة', 'نجار مسلح', d);
     add('steelPaid', r.steelFixersCost, r.steelName || 'حدادين الصبة', 'حداد مسلح', d);
   }
-  if (sheet === 'ToolsAndWood' && r.operation === MOVE_OP) add('paid', r.total, r.supplier || 'نقل عدة', 'نقل عدة', `نقل ${r.item} من ${locName(r.fromLocation)} إلى ${locName(r.projectId)}`);
+  if (sheet === 'ToolsAndWood' && r.operation === RENT_IN_OP) add('paid', r.total, r.supplier || 'مؤجّر عدة', 'إيجار عدة', `إيجار ${r.item} × ${qtyf(r.qty)} — ${qtyf(rentPeriodsOf(r))} ${r.rentUnit || 'يوم'}`);
+  else if (sheet === 'ToolsAndWood' && r.operation === MOVE_OP) add('paid', r.total, r.supplier || 'نقل عدة', 'نقل عدة', `نقل ${r.item} من ${locName(r.fromLocation)} إلى ${locName(r.projectId)}`);
   else if (sheet === 'ToolsAndWood' && r.operation !== 'صرف / هالك') add('paid', r.total, r.supplier || 'مورد عدة', 'مورد عدة وأخشاب', `${r.operation}: ${r.item}${r.length ? ' ' + r.length : ''}`);
   if (sheet === 'ClientPurchases') add('paid', r.cost, r.supplier || 'مورد', 'مورد (لحساب العميل)', r.item);
   if (sheet === 'MaterialsGuide' && r.movement === 'وارد') add('paid', r.cost, r.supplier || 'مورد مون', 'مورد مون', `${r.material} ${qtyf(r.qty)} ${r.unit}`);
@@ -2853,6 +2961,10 @@ function calcGuide() {
 /* ---------- رصيد العدة حسب المكان (المخزن + كل مشروع) ---------- */
 function toolMoves(excludeId) {
   const out = [];   // { key, item, length, cat, loc, qty }
+  (DB.Rentals || []).forEach(r => {
+    if (r.id === excludeId || r.returnedAt || !r.item) return;
+    out.push({ key: r.item + '|', item: r.item, length: '', cat: r.category || '', loc: r.fromLocation || '', qty: -n(r.qty) });
+  });
   DB.ToolsAndWood.forEach(r => {
     if (r.id === excludeId) return;
     const base = { key: r.item + '|' + (r.length || ''), item: r.item, length: r.length || '', cat: r.category };
