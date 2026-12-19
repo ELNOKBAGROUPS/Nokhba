@@ -245,7 +245,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--line);background:#fafaf7}
  * ============================================================ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbxD6a8kvXkwiAVIIw-bLjjna5-B4mlFgqWgAepS9cwG8PRtumLAPG9iumpFIlqhjAo3/exec';                 // مثال: https://script.google.com/macros/s/AKfycb.../exec
 const COMPANY_NAME = 'مجموعة النخبة';
-const APP_VERSION = '2.5';          // رقم نسخة الموقع — بيزيد مع كل تحديث
+const APP_VERSION = '2.6';          // رقم نسخة الموقع — بيزيد مع كل تحديث
 const GITHUB_REPO = 'ELNOKBAGROUPS/Nokhba';   // المستودع اللي الموقع مرفوع عليه (للتحديث من جوه الموقع)
 const COMPANY_SUB = 'للمقاولات والتصميمات المعمارية والإنشائية';
 const COMPANY_EN = 'MK Construction Group';
@@ -297,14 +297,26 @@ const POUR_ELEMENTS = ['أعمدة', 'سقف', 'قواعد'];
 const POUR_METHODS = ['أنفار', 'خلاطة نحلة', 'بامب'];
 const DAILY_CATS = ['فطار وغدا (إعاشة)', 'مواصلات', 'دخان (سجاير ومشروبات)', 'نقل عدة (مشال ونقل)'];
 const FIXED_TYPES = ['مرتب مهندس', 'إيجار المخزن', 'إيجار المكتب', 'مصروف ثابت آخر'];
-const TOOL_OPS = { 'شراء جديد': 1, 'نقل بين المواقع': 0, 'مستهلكات': 0, 'صيانة': 0, 'صرف / هالك': -1 };
+const TOOL_OPS = { 'شراء جديد': 1, 'نقل بين المواقع': 0, 'مستهلكات': 0, 'صيانة': 0, 'بنزين / سولار': 0, 'تغيير زيت': 0, 'قطع غيار': 0, 'صرف / هالك': -1 };
+/** المعدات اللي بتحتاج تشغيل وصيانة — عملياتها: بنزين، زيت، صيانة، قطع غيار */
+const EQUIP_CAT = 'المعدات (تشغيل وصيانة)';
+const EQUIP_OPS = ['بنزين / سولار', 'تغيير زيت', 'صيانة', 'قطع غيار'];
+const OTHER = 'أخرى';
 const MOVE_OP = 'نقل بين المواقع';
 const NO_COST_OPS = ['صرف / هالك', MOVE_OP];
 const TOOL_CATS = {
   'مستهلكات ومشتريات عدة': ['مسامير', 'عوقة', 'ميزان خيط', 'ميزان مياه', 'خرطوم مياه للميزان', 'عتلة للفك', 'كوزلك بلاستيك'],
   'الأخشاب والشدات المعدنية': ['ألواح خشب (تزانة)', 'عروق خشب', 'جاكات حديدية', 'خشب تزانة'],
-  'العدد وصيانتها': ['هيلتي', 'صاروخ', 'خلاطة', 'هزاز خرسانة', 'أخرى']
+  'العدد وصيانتها': ['هيلتي', 'صاروخ'],
+  [EQUIP_CAT]: ['تروسيكل', 'هزاز خرسانة', 'دكاك', 'ماتور مياه (شفط)', 'خلاطة']
 };
+let TOOL_ITEMS = [];   // أصناف اتضافت قبل كده بـ «أخرى» (من السيرفر)
+/** اختيارات الصنف: الأساسية + اللي اتضاف قبل كده + «أخرى» */
+function toolItemOpts(cat) {
+  if (!cat) return [];
+  const learned = [...(DB.ToolsAndWood || []), ...TOOL_ITEMS].filter(r => r.category === cat && r.item && r.item !== OTHER).map(r => r.item);
+  return [...new Set([...(TOOL_CATS[cat] || []), ...learned]), OTHER];
+}
 /* مقاسات الخشب: الألواح من 2.7 لـ 6 م كل 30 سم — العروق 2.7 / 3 / 4 م */
 const BOARD_LENGTHS = Array.from({ length: 12 }, (_, i) => (2.7 + i * 0.3).toFixed(1).replace(/\.0$/, '') + 'م');
 const WOOD_LENGTHS_BY_ITEM = { 'ألواح خشب (تزانة)': BOARD_LENGTHS, 'خشب تزانة': BOARD_LENGTHS.concat(['3.5م']), 'عروق خشب': ['2.7م', '3م', '4م'] };
@@ -430,6 +442,7 @@ async function loadAll() {
     if (ME && Array.isArray(ME.custody)) withBal(ME.custody);
     if (!ME.isOwner && ME.status !== 'approved') { showPending(); return; }
     SHEET_NAMES.forEach(s => DB[s] = (data && data[s]) || []);
+    TOOL_ITEMS = (data && data.ToolItems) || [];
     if (!tabAllowed(CURRENT)) CURRENT = 'dashboard';
     setSync('آخر تحديث ' + new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }));
     render();
@@ -1091,9 +1104,11 @@ const SECTIONS = {
     fields: [
       { k: 'operation', label: 'نوع العملية', type: 'select', options: Object.keys(TOOL_OPS), required: true },
       { k: 'category', label: 'المجموعة', type: 'select', options: Object.keys(TOOL_CATS), required: true, onchange: 'item' },
-      { k: 'item', label: 'الصنف', type: 'select', optionsFn: v => TOOL_CATS[v.category] || [], required: true, onchange: 'length' },
+      { k: 'item', labelFn: v => v.category === EQUIP_CAT ? 'المعدة' : 'الصنف', label: 'الصنف', type: 'select', optionsFn: v => toolItemOpts(v.category), required: true, onchange: 'length', redraw: true },
+      { k: 'itemOther', label: 'اكتب اسم الحاجة', required: true, show: v => v.item === OTHER, hint: 'هتتحفظ وتظهر في الاختيارات المرة الجاية' },
       { k: 'length', label: 'المقاس (الطول)', type: 'select', optionsFn: v => WOOD_LENGTHS_BY_ITEM[v.item] || [], show: v => !!WOOD_LENGTHS_BY_ITEM[v.item], required: true },
-      { k: 'qty', label: 'الكمية / العدد', type: 'number', required: true },
+      { k: 'qty', labelFn: v => v.operation === 'بنزين / سولار' ? 'الكمية (لتر)' : 'الكمية / العدد', label: 'الكمية / العدد', type: 'number', required: true },
+      { k: 'meter', label: 'قراءة العداد / ساعات التشغيل', type: 'number', show: v => v.category === EQUIP_CAT && EQUIP_OPS.includes(v.operation), hint: 'اختياري — بيساعد تعرف ميعاد تغيير الزيت الجاي' },
       { k: 'fromLocation', label: 'من (المكان الحالي)', type: 'location', show: v => v.operation === MOVE_OP, section: 'النقل' },
       { ...F.project(false, STORE), labelFn: v => v.operation === MOVE_OP ? 'إلى' : v.operation === 'شراء جديد' ? 'هتروح فين (المخزن أو مشروع)' : 'المكان (المخزن أو المشروع)' },
       { k: 'unitCost', label: 'سعر الوحدة', type: 'number', show: v => !NO_COST_OPS.includes(v.operation) },
@@ -1126,7 +1141,8 @@ const SECTIONS = {
       { k: 'projectId', label: 'المكان', fmt: r => (r.operation === MOVE_OP ? `${esc(locName(r.fromLocation))} ← ` : '') + `<b>${esc(locName(r.projectId))}</b>` + stageTag(r) }
     ],
     extraFilter: { k: 'operation', label: 'كل العمليات', options: Object.keys(TOOL_OPS) },
-    top: () => stockBlock()
+    beforeSave: v => { if (v.item === OTHER) v.item = String(v.itemOther || '').trim(); delete v.itemOther; return v; },
+    top: () => equipBlock() + stockBlock()
   }
 };
 
@@ -1198,7 +1214,7 @@ function render() {
   const view = !isOwner() && CURRENT === 'dashboard' ? homeView()
     : CURRENT === 'dashboard' ? dashboardView() : CURRENT === 'debts' ? debtsView() : CURRENT === 'users' ? usersView() : CURRENT === 'requests' ? requestsView() : sectionView(CURRENT);
   $('#app').innerHTML = banner + view;
-  const nRem = isOwner() ? reminders().length + pendingUsers().length + pendingRequests().length + pendingCustody().length + DB.CollectionTasks.filter(t => t.status === 'reported').length : 0;
+  const nRem = isOwner() ? reminders().length + pendingUsers().length + pendingRequests().length + pendingCustody().length + DB.CollectionTasks.filter(t => t.status === 'reported').length + stagesAwaitingClaim().length : 0;
   $('#bell-n').textContent = nRem || '';
   $('#bell').classList.toggle('hot', nRem > 0);
   afterRender();
@@ -1542,6 +1558,8 @@ function dashboardView() {
   });
   sums.forEach(s => { if (s.p.status !== 'منتهي' && s.profit < 0) alerts.push(['r', `مصروفات «${s.p.name}» تجاوزت المبلغ المتفق عليه (ربح تقديري ${money(s.profit)})`, 'projects']); });
   if (pendingRequests().length) alerts.unshift(['r', `في ${pendingRequests().length} طلب تعديل/حذف من الموظفين مستني ردك`, 'requests']);
+  const awaitC = stagesAwaitingClaim();
+  awaitC.forEach(s => alerts.unshift(['a', `مرحلة «${s.name}» في «${projName(s.projectId)}» خلصت 100% — اعتمدها وابعت المطالبة للعميل`, 'stages', s.projectId, `openStageClaim('${s.id}')`]));
   const repC = DB.CollectionTasks.filter(t => t.status === 'reported');
   if (repC.length) alerts.unshift(['a', `في ${repC.length} تحصيل من عملاء المهندسين بلّغوا عنه ومستني تأكيدك (${money(sum(repC, 'collectedAmount'))})`, 'collections']);
   const lateC = DB.CollectionTasks.filter(t => t.status === 'open' && t.dueDate && t.dueDate < today());
@@ -1598,7 +1616,7 @@ function dashboardView() {
           <td class="row-actions"><button class="link" onclick="openProjectPrint('${s.p.id}')">🖨 طباعة</button><button class="link" onclick="printStatement('${s.p.id}')">كشف حساب</button></td></tr>`).join('')}</tbody>
         </table>${sums.length ? '' : '<div class="empty">لا توجد مشاريع</div>'}</div></div>
       <div class="card"><h3>التنبيهات (${alerts.length})</h3>
-        ${alerts.length ? alerts.map(([c, txt, tab, pid]) => `<div class="alert ${c}" style="cursor:pointer" onclick="${pid ? `getF('${tab}').projectId='${pid}';` : ''}go('${tab}')">${esc(txt)}</div>`).join('') : '<div class="muted small">لا توجد تنبيهات ✓</div>'}
+        ${alerts.length ? alerts.map(([c, txt, tab, pid, act]) => `<div class="alert ${c}" style="cursor:pointer" onclick="${act || `${pid ? `getF('${tab}').projectId='${pid}';` : ''}go('${tab}')`}">${esc(txt)}</div>`).join('') : '<div class="muted small">لا توجد تنبيهات ✓</div>'}
         <h3 style="margin-top:16px">توزيع المصروفات</h3>
         <table><tbody>
           ${[['يوميات وعمالة', 'labor'], ['صبة وخرسانة', 'concrete'], ['نثريات وإعاشة', 'daily'], ['ثابتة محمّلة على مشاريع', 'fixed'], ['عدة وأخشاب للمشاريع', 'tools']]
@@ -2254,6 +2272,7 @@ function stagesBlock(f) {
   const stActs = (s, i, len) => `<td class="row-actions" onclick="event.stopPropagation()">
       <button class="link gray" title="لفوق" ${i === 0 ? 'disabled style="opacity:.3"' : ''} onclick="moveStage('${s.id}',-1)">▲</button>
       <button class="link gray" title="لتحت" ${i === len - 1 ? 'disabled style="opacity:.3"' : ''} onclick="moveStage('${s.id}',1)">▼</button>
+      ${stageProg(s) >= 100 && n(s.price) ? `<button class="link" style="font-weight:700" onclick="openStageClaim('${s.id}')">${s.approvedAt ? (s.claimSentAt ? '📨 المطالبة' : '📨 ابعت المطالبة') : '✓ اعتماد ومطالبة'}</button>` : ''}
       <button class="link" onclick="openForm('stages','${s.id}')">تعديل</button>
       <button class="link red" onclick="deleteStage('${s.id}')">حذف</button></td>`;
   const line = (label, c, extra = '', id = '') => `<tr ${id ? `style="cursor:pointer${sel === id ? ';background:var(--pri-l)' : ''}" onclick="getF('stages').stage='${id}';render()"` : ''}>
@@ -2535,6 +2554,90 @@ async function submitReportCollection(id) {
     const i = DB.CollectionTasks.findIndex(t => t.id === id); if (i >= 0) DB.CollectionTasks[i] = { ...DB.CollectionTasks[i], ...rec };
     $('#modal-root').innerHTML = ''; toast('اتبعت لصاحب الشركة'); render();
   } catch (e) { $('#rc-err').innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+/* ---------- المعدات: تشغيل وصيانة ---------- */
+function equipBlock() {
+  const R = DB.ToolsAndWood.filter(r => r.category === EQUIP_CAT);
+  const items = [...new Set([...(TOOL_CATS[EQUIP_CAT] || []), ...R.map(r => r.item)])].filter(x => x && x !== OTHER);
+  const rows = items.map(it => {
+    const L = R.filter(r => r.item === it), c = op => r2(sum(L.filter(r => r.operation === op), 'total'));
+    const oil = L.filter(r => r.operation === 'تغيير زيت').sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+    const days = oil ? Math.round((new Date(today()) - new Date(oil.date)) / 864e5) : null;
+    return { it, fuel: c('بنزين / سولار'), liters: r2(sum(L.filter(r => r.operation === 'بنزين / سولار'), 'qty')), oil: c('تغيير زيت'), maint: c('صيانة'), parts: c('قطع غيار'), buy: c('شراء جديد'), oilRec: oil, days, used: L.length };
+  }).filter(x => x.used || (TOOL_CATS[EQUIP_CAT] || []).includes(x.it));
+  const btn = (it, op) => `<button class="link" onclick="openForm('tools', null, { category: '${EQUIP_CAT}', item: '${esc(it)}', operation: '${op}' })">${op === 'بنزين / سولار' ? '⛽ بنزين' : op === 'تغيير زيت' ? '🛢 زيت' : op === 'صيانة' ? '🔧 صيانة' : '⚙ قطع غيار'}</button>`;
+  return `<div class="card"><h3>🚜 المعدات — التشغيل والصيانة</h3>
+    <div class="tbl-wrap"><table><thead><tr><th>المعدة</th><th>بنزين / سولار</th><th>تغيير زيت</th><th>صيانة</th><th>قطع غيار</th><th>إجمالي التشغيل</th><th>آخر تغيير زيت</th><th>سجّل</th></tr></thead><tbody>
+      ${rows.map(x => `<tr><td><b>${esc(x.it)}</b></td><td class="num">${money(x.fuel, false)}${x.liters ? `<div class="small muted">${qtyf(x.liters)} لتر</div>` : ''}</td>
+        <td class="num">${money(x.oil, false)}</td><td class="num">${money(x.maint, false)}</td><td class="num">${money(x.parts, false)}</td>
+        <td class="num"><b>${money(r2(x.fuel + x.oil + x.maint + x.parts), false)}</b></td>
+        <td>${x.oilRec ? `${dateAr(x.oilRec.date)}<div class="small ${x.days > 30 ? 'bad' : 'muted'}">من ${x.days} يوم${x.oilRec.meter ? ' — عداد ' + qtyf(x.oilRec.meter) : ''}</div>` : '<span class="small muted">لسه</span>'}</td>
+        <td class="row-actions">${EQUIP_OPS.map(op => btn(x.it, op)).join(' ')}</td></tr>`).join('')}
+    </tbody></table></div><p class="small muted">مصاريف المعدات بتتحسب على المشروع اللي اخترته (أو المخزن)، وبتتخصم من عهدة اللي دفع زي أي مصروف. معدة جديدة؟ اختار «${OTHER}» واكتب اسمها.</p></div>`;
+}
+
+/* ---------- مطالبة العميل بعد انتهاء المرحلة ---------- */
+/** المراحل اللي خلصت ومستنية اعتمادك وإرسال المطالبة */
+const stagesAwaitingClaim = () => DB.Stages.filter(s => stageProg(s) >= 100 && !s.approvedAt && n(s.price) > 0 && !(DB.Projects.find(p => p.id === s.projectId) || {}).archived
+  && ((stagePaidAlloc(s.projectId).find(a => a.s.id === s.id) || {}).rest || 0) > 0);   // بس اللي لسه ليها فلوس عند العميل
+function claimInfo(stageId) {
+  const st = DB.Stages.find(s => s.id === stageId), p = DB.Projects.find(x => x.id === st.projectId) || {};
+  const alloc = stagePaidAlloc(st.projectId), a = alloc.find(x => x.s.id === stageId) || { price: n(st.price), got: 0, rest: n(st.price) };
+  const prevDue = r2(alloc.slice(0, alloc.findIndex(x => x.s.id === stageId)).reduce((t, x) => t + x.rest, 0));   // متأخرات مراحل قبلها
+  const nxt = stagesOf(st.projectId).find(x => n(x.order) > n(st.order) && stageProg(x) < 100);
+  return { st, p, a, prevDue, due: r2(a.rest + prevDue), nxt, photos: photoIds(st.photos) };
+}
+function claimText(stageId) {
+  const c = claimInfo(stageId), links = c.photos.map(photoLink).filter(Boolean);
+  let t = `*${COMPANY_NAME}*\nالسيد / ${c.p.client || 'العميل'} المحترم\nمشروع: ${c.p.name}${c.p.location ? ' — ' + c.p.location : ''}\n\n`;
+  t += `✅ يسعدنا إبلاغكم بانتهاء مرحلة: *${c.st.name}* بتاريخ ${dateAr(c.st.approvedAt ? String(c.st.approvedAt).slice(0, 10) : today())}\n`;
+  if (links.length) t += `📷 صور تسليم المرحلة:\n${links.join('\n')}\n`;
+  t += `\n💰 *مطالبة مالية*\nقيمة المرحلة المتفق عليها: ${money(c.a.price)}\nالمدفوع منها: ${money(c.a.got)}\nالمتبقي من المرحلة: ${money(c.a.rest)}\n`;
+  if (c.prevDue > 0) t += `متأخرات مراحل سابقة: ${money(c.prevDue)}\n`;
+  t += `*المطلوب سداده: ${money(c.due)}*\n`;
+  if (c.nxt) t += `\n🔨 المرحلة الجاية: ${c.nxt.name}${n(c.nxt.price) ? ' — قيمتها ' + money(c.nxt.price) : ''}\n`;
+  if (portalURL(c.p)) t += `\nتابع الموقع والصور:\n${portalURL(c.p)}\n`;
+  return t + `\nبرجاء السداد لاستمرار العمل بدون توقف، وشكراً لثقتكم.\n${APPROVER_NAME}`;
+}
+/** اعتماد المرحلة (لو لسه) + فتح المطالبة */
+async function openStageClaim(stageId) {
+  let st = DB.Stages.find(s => s.id === stageId);
+  if (!st.approvedAt) {
+    if (!confirm(`تعتمد انتهاء مرحلة «${st.name}» وتبعت المطالبة للعميل؟`)) return;
+    try { await saveRecord('Stages', { approvedAt: new Date().toISOString(), status: 'منتهية', progress: 100 }, stageId, true); toast('اتعتمدت المرحلة'); }
+    catch (e) { alert(e.message); return; }
+    st = DB.Stages.find(s => s.id === stageId);
+  }
+  const c = claimInfo(stageId);
+  $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this){$('#modal-root').innerHTML='';render()}"><div class="modal" style="max-width:540px"><div class="mh"><h3>📨 مطالبة العميل — ${esc(st.name)}</h3><button class="link gray" onclick="$('#modal-root').innerHTML='';render()">✕</button></div>
+    <div class="mb"><div class="form">
+      <div class="full kpis" style="grid-template-columns:repeat(3,1fr)"><div class="kpi"><div class="l">قيمة المرحلة</div><div class="v num">${money(c.a.price)}</div></div>
+        <div class="kpi"><div class="l">المدفوع منها</div><div class="v num good">${money(c.a.got)}</div></div><div class="kpi"><div class="l">المطلوب</div><div class="v num bad">${money(c.due)}</div></div></div>
+      ${c.st.claimSentAt ? `<div class="full alert b">المطالبة اتبعتت قبل كده يوم ${dateAr(String(c.st.claimSentAt).slice(0, 10))} — تقدر تبعتها تاني.</div>` : ''}
+      <label class="f full"><span>رقم واتساب العميل</span><input id="cl-ph" inputmode="tel" value="${esc(c.p.clientPhone || '')}" placeholder="01xxxxxxxxx"></label>
+      <label class="f full"><span>الرسالة (تقدر تعدّل فيها)</span><textarea id="cl-t" rows="14">${esc(claimText(stageId))}</textarea></label>
+      <div class="full" style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap">
+        <button class="btn sec" onclick="printStageClaim('${stageId}')">🖨 طباعة المطالبة PDF</button>
+        <button class="btn" onclick="sendStageClaim('${stageId}')">💬 إرسال على واتساب</button></div>
+    </div></div></div></div>`;
+}
+async function sendStageClaim(stageId) {
+  waOpen($('#cl-t').value, $('#cl-ph').value);
+  try { await saveRecord('Stages', { claimSentAt: new Date().toISOString() }, stageId, true); } catch (e) { /* مش مشكلة */ }
+}
+function printStageClaim(stageId) {
+  const c = claimInfo(stageId);
+  printHTML(`${repHeader('مطالبة مالية — انتهاء مرحلة', c.p)}
+    <p style="font-size:15px">السيد / <b>${esc(c.p.client || '')}</b> المحترم،<br>تحية طيبة وبعد،<br>نتشرف بإبلاغكم بانتهاء تنفيذ مرحلة <b>«${esc(c.st.name)}»</b> بمشروعكم <b>${esc(c.p.name)}</b>${c.p.location ? ' — ' + esc(c.p.location) : ''}، ونرجو التكرم بسداد المستحق الموضح أدناه.</p>
+    <div class="kp"><div>قيمة المرحلة<b>${money(c.a.price)}</b></div><div>المدفوع منها<b>${money(c.a.got)}</b></div><div>المتبقي من المرحلة<b>${money(c.a.rest)}</b></div><div>المطلوب سداده<b>${money(c.due)}</b></div></div>
+    <table><tbody>
+      <tr><td>قيمة مرحلة «${esc(c.st.name)}» المتفق عليها</td><td class="num">${money(c.a.price, false)}</td></tr>
+      <tr><td>(−) المدفوع من المرحلة</td><td class="num">${money(c.a.got, false)}</td></tr>
+      ${c.prevDue > 0 ? `<tr><td>(+) متأخرات مراحل سابقة</td><td class="num">${money(c.prevDue, false)}</td></tr>` : ''}
+    </tbody><tfoot><tr><td>إجمالي المطلوب سداده</td><td class="num">${money(c.due, false)}</td></tr></tfoot></table>
+    ${c.nxt ? `<p>المرحلة التالية: <b>${esc(c.nxt.name)}</b>${n(c.nxt.price) ? ' — بقيمة ' + money(c.nxt.price) : ''}.</p>` : ''}
+    ${c.photos.length ? `<h3>صور تسليم المرحلة</h3><div style="display:flex;gap:8px;flex-wrap:wrap">${c.photos.slice(0, 6).map(id => `<img src="${photoURL(id, 600)}" style="width:31%;border-radius:6px">`).join('')}</div>` : ''}
+    <div class="sign"><div>توقيع العميل بالاستلام</div><div>التاريخ</div></div>`);
 }
 const mixWater = m => r2(n(m.cementKg) * n(m.wcRatio));
 /** اسم من الدليل → رابط اتصال */
