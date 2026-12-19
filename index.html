@@ -245,7 +245,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--line);background:#fafaf7}
  * ============================================================ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbxD6a8kvXkwiAVIIw-bLjjna5-B4mlFgqWgAepS9cwG8PRtumLAPG9iumpFIlqhjAo3/exec';                 // مثال: https://script.google.com/macros/s/AKfycb.../exec
 const COMPANY_NAME = 'مجموعة النخبة';
-const APP_VERSION = '3.0';          // رقم نسخة الموقع — بيزيد مع كل تحديث
+const APP_VERSION = '3.1';          // رقم نسخة الموقع — بيزيد مع كل تحديث
 const GITHUB_REPO = 'ELNOKBAGROUPS/Nokhba';   // المستودع اللي الموقع مرفوع عليه (للتحديث من جوه الموقع)
 const COMPANY_SUB = 'للمقاولات والتصميمات المعمارية والإنشائية';
 const COMPANY_EN = 'MK Construction Group';
@@ -259,7 +259,7 @@ const CURRENCY = 'ج.م';
 /* ============================================================
  *  القوائم الثابتة
  * ============================================================ */
-const SHEET_NAMES = ['Rentals','CollectionTasks','Contacts','MixDesigns','DailyReports','Custodies','EditRequests','Users','Recurring','Payouts','Stages','Projects','ClientPayments','ClientPurchases','MaterialsGuide','Labor','Concrete','DailyExpenses','FixedExpenses','ToolsAndWood'];
+const SHEET_NAMES = ['PaymentReports','Rentals','CollectionTasks','Contacts','MixDesigns','DailyReports','Custodies','EditRequests','Users','Recurring','Payouts','Stages','Projects','ClientPayments','ClientPurchases','MaterialsGuide','Labor','Concrete','DailyExpenses','FixedExpenses','ToolsAndWood'];
 
 const CONTRACT_TYPES = {
   floor_lump: 'مقطوعية للدور (سقف وأعمدة)',
@@ -604,7 +604,7 @@ function projectSummary(pid, f = {}) {
   const by = s => DB[s].filter(r => r.projectId === pid && inRange(r, f));
   const payments = by('ClientPayments');
   const purchases = by('ClientPurchases');
-  const pending = purchases.filter(r => r.status !== 'collected');
+  const pending = purchases.filter(r => r.status !== 'collected' && r.approval !== 'pending');   // مشتريات المهندس بتتحسب على العميل بعد موافقتك
   const labor = by('Labor'), concrete = by('Concrete'), daily = by('DailyExpenses'), fixed = by('FixedExpenses'), tools = by('ToolsAndWood');
   const baseAgreed = n(p.agreedAmount), extra = n(p.extraAmount);
   const agreed = r2(baseAgreed + extra);   // المتفق عليه = العقد الأصلي + الإضافات
@@ -756,13 +756,16 @@ const SECTIONS = {
       { k: 'qty', label: 'الكمية', fmt: r => r.qty ? `${qtyf(r.qty)} ${esc(r.unit)}` : '' },
       { k: 'cost', label: 'التكلفة', money: true, total: true },
       { k: 'invoiceNo', label: 'فاتورة' },
+      { k: 'approval', label: 'الموافقة', fmt: r => r.approval === 'pending' ? '<span class="badge r">مستنية موافقتك</span>' : `<span class="badge g">معتمدة</span>${r.claimSentAt ? '<div class="small muted">اتبعتت مطالبة</div>' : ''}` },
       { k: 'status', label: 'التحصيل', fmt: r => r.status === 'collected'
           ? `<span class="badge g">اتحصّل ${money(n(r.collectedAmount) || r.cost, false)}</span><div class="small muted">${dateAr(r.collectedDate)}${r.collectedFrom ? ' — من ' + esc(r.collectedFrom) : ''}<br>استلمها: ${esc(r.collectedBy ? holderName(r.collectedBy) + ' (عهدة)' : 'الخزينة')}</div>`
           : `<span class="badge a">لم تُحصّل بعد</span>` }
     ],
-    extraActions: r => r.status === 'collected'
+    extraActions: r => r.approval === 'pending'
+      ? `<button class="link" style="font-weight:700" onclick="approvePurchase('${r.id}')">✓ موافقة ومطالبة العميل</button>`
+      : r.status === 'collected'
       ? `<button class="link gray" onclick="setPurchaseStatus('${r.id}','pending')">إلغاء التحصيل</button>`
-      : `<button class="link" onclick="openCollect('${r.id}')">✓ تسجيل التحصيل</button>`,
+      : `<button class="link" onclick="openPurchaseClaim('${r.projectId}')">📨 مطالبة</button><button class="link" onclick="openCollect('${r.id}')">✓ تسجيل التحصيل</button>`,
     extraFilter: { k: 'status', label: 'كل الحالات', options: PURCHASE_STATUS },
     top: f => purchasesBlock(f)
   },
@@ -1259,6 +1262,24 @@ SECTIONS.stock = {
   top: () => isOwner() ? stockBlock() : '<div class="alert b small">جدول أماكن العدة كلها بيظهر لصاحب الشركة — هنا بتشوف اللي إنت سجّلته.</div>'
 };
 
+/* ---------- إشعارات السداد من العملاء ---------- */
+SECTIONS.payreports = {
+  sheet: 'PaymentReports', title: 'إشعارات السداد من العملاء', add: '',
+  sub: 'لما العميل يدفع، بيكتب في صفحته دفع كام ولمين وإزاي ويرفع صورة التحويل — راجعها هنا: الموافقة بتسجّل الفلوس في حسابه',
+  fields: [],
+  columns: [
+    { k: 'date', label: 'التاريخ', fmt: r => dateAr(r.date) },
+    { k: 'projectId', label: 'المشروع', fmt: r => `<b>${esc(projName(r.projectId))}</b><div class="small muted">${r.kind === 'purchases' ? 'سداد مشتريات' : 'دفعة على المراحل'}</div>` },
+    { k: 'amount', label: 'المبلغ', money: true },
+    { k: 'method', label: 'الطريقة', fmt: r => `${esc(r.method || '')}<div class="small muted">${r.payer ? 'من: ' + esc(r.payer) : ''}${r.toWhom ? '<br>لـ: ' + esc(r.toWhom) : ''}</div>${r.note ? `<div class="small">${esc(r.note)}</div>` : ''}` },
+    { k: 'photo', label: 'صورة التحويل', fmt: r => r.photo ? photosHTML(r.photo, 160) : '<span class="muted small">مفيش</span>' },
+    { k: 'status', label: 'الحالة', fmt: r => r.status === 'approved' ? '<span class="badge g">اتسجلت</span>' : r.status === 'rejected' ? '<span class="badge r">مرفوض</span>' : '<span class="badge a">مستني مراجعتك</span>' }
+  ],
+  noAdd: true,
+  extraActions: r => r.status === 'pending' ? `<button class="link" style="font-weight:700" onclick="openReviewPayment('${r.id}')">✓ مراجعة</button>` : '',
+  sort: (a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1) || String(b.date).localeCompare(String(a.date))
+};
+
 /* ---------- إيجار العدة ---------- */
 const rentStatus = r => r.returnedAt ? `<span class="badge g">رجعت ${dateAr(String(r.returnedAt).slice(0, 10))}</span>`
   : r.endDate && r.endDate < today() ? `<span class="badge r">عدّت ميعادها (${dateAr(r.endDate)})</span>` : `<span class="badge b">شغالة${r.endDate ? ' لحد ' + dateAr(r.endDate) : ''}</span>`;
@@ -1354,7 +1375,7 @@ SECTIONS.rentout = {
 };
 
 const TABS = [
-  ['dashboard', 'لوحة التحكم'], ['debts', 'المديونيات والتنبيهات'], ['projects', 'المشاريع والاتفاقات'], ['stages', 'مراحل التنفيذ'], ['reports', 'التقارير اليومية'], ['payments', 'الدفعات والعملاء'], ['collections', 'تحصيل من العملاء'],
+  ['dashboard', 'لوحة التحكم'], ['debts', 'المديونيات والتنبيهات'], ['projects', 'المشاريع والاتفاقات'], ['stages', 'مراحل التنفيذ'], ['reports', 'التقارير اليومية'], ['payments', 'الدفعات والعملاء'], ['payreports', 'إشعارات السداد'], ['collections', 'تحصيل من العملاء'],
   ['custody', 'العهدة'], ['purchases', 'مشتريات لحساب العميل'], ['materials', 'المون (استرشادي)'], ['mixes', 'خلطات المتر المكعب'], ['contacts', 'دليل الصنايعية والموردين'], ['labor', 'اليوميات والعمالة'],
   ['concrete', 'الصبة'], ['daily', 'النثريات والإعاشة'], ['fixed', 'المصروفات الثابتة'], ['recurring', 'الالتزامات الشهرية'], ['tools', 'المخزن والعدة'], ['stock', 'العدة ومكانها'], ['transfers', 'نقل العدة'], ['maint', 'صيانة العدة'], ['rentin', 'عدة مأجّرة من بره'], ['rentout', 'عدة بنأجّرها لحد']
 ];
@@ -1379,7 +1400,7 @@ function visibleTabs() {
 const tabAllowed = id => visibleTabs().some(([t]) => t === id);
 const TAB_GROUPS = [
   ['main', '🏠 الرئيسية', ['dashboard', 'debts']],
-  ['proj', '🏗 المشاريع', ['projects', 'stages', 'reports', 'payments', 'collections', 'purchases']],
+  ['proj', '🏗 المشاريع', ['projects', 'stages', 'reports', 'payments', 'payreports', 'collections', 'purchases']],
   ['exp', '👷 المصروفات', ['labor', 'concrete', 'daily', 'materials', 'mixes', 'tools']],
   ['move', '🧰 العدة', ['stock', 'transfers', 'maint', 'rentin', 'rentout']],
   ['dir', '📇 الدليل', ['contacts']],
@@ -1422,7 +1443,7 @@ function render() {
   const view = !isOwner() && CURRENT === 'dashboard' ? homeView()
     : CURRENT === 'dashboard' ? dashboardView() : CURRENT === 'debts' ? debtsView() : CURRENT === 'users' ? usersView() : CURRENT === 'requests' ? requestsView() : sectionView(CURRENT);
   $('#app').innerHTML = banner + view;
-  const nRem = isOwner() ? reminders().length + pendingUsers().length + pendingRequests().length + pendingCustody().length + DB.CollectionTasks.filter(t => t.status === 'reported').length + stagesAwaitingClaim().length : 0;
+  const nRem = isOwner() ? reminders().length + pendingUsers().length + pendingRequests().length + pendingCustody().length + DB.CollectionTasks.filter(t => t.status === 'reported').length + stagesAwaitingClaim().length + DB.ClientPurchases.filter(r => r.approval === 'pending').length + DB.PaymentReports.filter(r => r.status === 'pending').length : 0;
   $('#bell-n').textContent = nRem || '';
   $('#bell').classList.toggle('hot', nRem > 0);
   afterRender();
@@ -1466,12 +1487,12 @@ function sectionView(id) {
   const owner = isOwner();
   const cols = owner && SHEETS_WITH_BY.includes(S.sheet) ? [...S.columns, { k: 'createdBy', label: 'سجّله', fmt: r => `<span class="small muted">${esc(userLabel(r.createdBy))}</span>` }] : S.columns;
   const body = rows.map(r => `<tr>${cols.map(c => `<td data-label="${esc(c.label)}" class="${c.cls || (c.money ? 'num' : '')}">${c.fmt ? c.fmt(r) : c.money ? money(r[c.k], false) : esc(r[c.k])}</td>`).join('')}
-      <td class="row-actions">${owner ? `${S.extraActions ? S.extraActions(r) : ''}<button class="link gray" onclick="openForm('${id}','${r.id}')">تعديل</button><button class="link red" onclick="deleteRecord('${S.sheet}','${r.id}')">حذف</button>` : staffRowAction(id, S.sheet, r)}</td></tr>`).join('');
+      <td class="row-actions">${owner ? `${S.extraActions ? S.extraActions(r) : ''}${S.fields.length ? `<button class="link gray" onclick="openForm('${id}','${r.id}')">تعديل</button>` : ''}<button class="link red" onclick="deleteRecord('${S.sheet}','${r.id}')">حذف</button>` : staffRowAction(id, S.sheet, r)}</td></tr>`).join('');
   const hasTotal = cols.some(c => c.total);
   const foot = hasTotal && rows.length ? `<tfoot><tr>${cols.map((c, i) => `<td data-label="${c.total ? esc(c.label) : ''}" class="num ${c.total || i === 0 ? '' : 'emp'}">${c.total ? (c.totalFmt ? c.totalFmt(sum(rows, c.k)) : money(sum(rows, c.k), false)) : i === 0 ? `الإجمالي (${rows.length})` : ''}</td>`).join('')}<td></td></tr></tfoot>` : '';
   return `
     <div class="ph"><div><h2>${S.title}</h2><p>${S.subFn ? S.subFn() : S.sub}</p></div>
-      ${owner || S.sheet !== 'Projects' ? `<button class="btn" onclick="openForm('${id}')">+ ${S.addFn ? S.addFn() : S.add}</button>` : ''}</div>
+      ${!S.noAdd && (owner || S.sheet !== 'Projects') ? `<button class="btn" onclick="openForm('${id}')">+ ${S.addFn ? S.addFn() : S.add}</button>` : ''}</div>
     ${S.top && (owner || id === 'materials') ? S.top(f) : ''}
     ${owner ? '' : '<div class="small muted" style="margin-bottom:8px">بيظهر هنا اللي انت سجلته بس. لو فيه غلط اضغط «طلب تعديل» والطلب هيروح لصاحب الشركة.</div>'}
     <div class="card">${filterBar}
@@ -1768,6 +1789,11 @@ function dashboardView() {
   });
   sums.forEach(s => { if (s.p.status !== 'منتهي' && s.profit < 0) alerts.push(['r', `مصروفات «${s.p.name}» تجاوزت المبلغ المتفق عليه (ربح تقديري ${money(s.profit)})`, 'projects']); });
   if (pendingRequests().length) alerts.unshift(['r', `في ${pendingRequests().length} طلب تعديل/حذف من الموظفين مستني ردك`, 'requests']);
+  const pendP = DB.ClientPurchases.filter(r => r.approval === 'pending');
+  if (pendP.length) alerts.unshift(['r', `في ${pendP.length} مشتريات لحساب العميل سجّلها المهندسين ومستنية موافقتك (${money(sum(pendP, 'cost'))})`, 'purchases']);
+  const pendR = DB.PaymentReports.filter(r => r.status === 'pending');
+  if (pendR.length) alerts.unshift(['r', `في ${pendR.length} إشعار سداد من العملاء (${money(sum(pendR, 'amount'))}) — راجع صورة التحويل وسجّل الفلوس`, 'payreports']);
+  dueClaims().forEach(x => alerts.push(['a', `عميل «${x.p.name}» دافع ${money(x.c.paid)} واللي اتنفذ بـ ${money(x.c.earned)}${x.c.pend ? ' + مشتريات ' + money(x.c.pend) : ''} — ابعتله مستخلص بالباقي ${money(x.c.due)}`, 'projects', x.p.id, `openDueClaim('${x.p.id}')`]));
   const awaitC = stagesAwaitingClaim();
   awaitC.forEach(s => alerts.unshift(['a', `مرحلة «${s.name}» في «${projName(s.projectId)}» خلصت 100% — اعتمدها وابعت المطالبة للعميل`, 'stages', s.projectId, `openStageClaim('${s.id}')`]));
   const repC = DB.CollectionTasks.filter(t => t.status === 'reported');
@@ -2791,6 +2817,119 @@ function equipBlock() {
     </tbody></table></div><p class="small muted">مصاريف المعدات بتتحسب على المشروع اللي اخترته (أو المخزن)، وبتتخصم من عهدة اللي دفع زي أي مصروف. معدة جديدة؟ اختار «${OTHER}» واكتب اسمها.</p></div>`;
 }
 
+/* ---------- الدفع: إنستاباي والمحفظة + المستخلصات للعميل ---------- */
+const PAY = () => (ME && ME.paySettings) || {};
+/** سطور طريقة الدفع اللي بتتحط في آخر أي مطالبة */
+function payLines(p) {
+  const s = PAY(); let t = '';
+  if (s.instapay || s.wallet || s.bank) t += `\n💳 *طرق الدفع:*\n`;
+  if (s.instapay) t += `إنستاباي: ${s.instapay}\n`;
+  if (s.wallet) t += `محفظة / رقم: ${s.wallet}\n`;
+  if (s.bank) t += `حساب بنكي: ${s.bank}\n`;
+  if (portalURL(p)) t += `\nبعد الدفع ادخل على الرابط ده واكتب دفعت كام ولمين وارفع صورة التحويل:\n${portalURL(p)}\n`;
+  return t;
+}
+/** مشاريع العميل فيها دافع أقل من قيمة اللي اتنفذ — ومابعتناش مطالبة آخر ٧ أيام */
+function dueClaims() {
+  return activeProjects().map(p => ({ p, c: certificateData(p.id) }))
+    .filter(x => !x.c.noPrices && x.c.due > 0.5 && (!x.p.lastClaimAt || (new Date() - new Date(x.p.lastClaimAt)) / 864e5 > 7));
+}
+const approvedUnpaidPurchases = pid => DB.ClientPurchases.filter(r => r.projectId === pid && r.status !== 'collected' && r.approval !== 'pending').sort((a, b) => String(a.date).localeCompare(String(b.date)));
+async function approvePurchase(id) {
+  try { const rec = await apiPost({ action: 'approvePurchase', id }); DB.ClientPurchases = DB.ClientPurchases.map(r => r.id === id ? { ...r, ...rec } : r); toast('اتوافق عليها'); openPurchaseClaim(rec.projectId || DB.ClientPurchases.find(r => r.id === id).projectId); }
+  catch (e) { alert(e.message); }
+}
+function purchaseClaimText(pid) {
+  const p = DB.Projects.find(x => x.id === pid) || {}, L = approvedUnpaidPurchases(pid), tot = r2(sum(L, 'cost'));
+  let t = `*${COMPANY_NAME}*\nالسيد / ${p.client || 'العميل'} المحترم\nمشروع: ${p.name}\n\n🧾 *مستخلص مشتريات لحسابكم*\nاشترينا للموقع لحسابكم الحاجات دي:\n`;
+  L.forEach((r, i) => { t += `${i + 1}- ${r.item}${n(r.qty) ? ' (' + qtyf(r.qty) + ' ' + (r.unit || '') + ')' : ''} — ${money(r.cost)} — ${dateAr(r.date)}${r.invoiceNo ? ' — فاتورة ' + r.invoiceNo : ''}\n`; });
+  t += `\n*الإجمالي المطلوب: ${money(tot)}*\n` + payLines(p);
+  return t + `\nوشكراً لثقتكم.\n${APPROVER_NAME}`;
+}
+function claimModal(title, text, phone, onSend, onPrint) {
+  window._claimSend = onSend; window._claimPrint = onPrint;
+  $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this){$('#modal-root').innerHTML='';render()}"><div class="modal" style="max-width:540px"><div class="mh"><h3>${title}</h3><button class="link gray" onclick="$('#modal-root').innerHTML='';render()">✕</button></div>
+    <div class="mb"><div class="form">
+      ${PAY().instapay || PAY().wallet ? '' : `<div class="full alert a">لسه ماكتبتش رابط إنستاباي أو رقم المحفظة — اكتبهم من ⚙ عشان يتبعتوا للعميل.</div>`}
+      <label class="f full"><span>رقم واتساب العميل</span><input id="cl-ph" inputmode="tel" value="${esc(phone || '')}" placeholder="01xxxxxxxxx"></label>
+      <label class="f full"><span>الرسالة (تقدر تعدّل فيها)</span><textarea id="cl-t" rows="15">${esc(text)}</textarea></label>
+      <div class="full" style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap">
+        ${onPrint ? '<button class="btn sec" onclick="_claimPrint()">🖨 طباعة</button>' : ''}
+        <button class="btn" onclick="waOpen($('#cl-t').value,$('#cl-ph').value);_claimSend&&_claimSend()">💬 إرسال على واتساب</button></div>
+    </div></div></div></div>`;
+}
+function openPurchaseClaim(pid) {
+  const p = DB.Projects.find(x => x.id === pid); if (!p) return;
+  const L = approvedUnpaidPurchases(pid);
+  if (!L.length) { toast('مفيش مشتريات معتمدة لسه ما اتدفعتش للمشروع ده'); render(); return; }
+  claimModal(`🧾 مستخلص مشتريات — ${esc(p.name)}`, purchaseClaimText(pid), p.clientPhone, async () => {
+    for (const r of L) { try { await saveRecord('ClientPurchases', { claimSentAt: new Date().toISOString() }, r.id, true); } catch (e) { /* مش مشكلة */ } }
+  }, () => printPurchaseClaim(pid));
+}
+function printPurchaseClaim(pid) {
+  const p = DB.Projects.find(x => x.id === pid), L = approvedUnpaidPurchases(pid), s = PAY();
+  printHTML(`${repHeader('مستخلص مشتريات لحساب العميل', p)}
+    <p>السيد / <b>${esc(p.client || '')}</b> المحترم، نرفق لسيادتكم بيان المشتريات التي تم شراؤها للموقع لحسابكم:</p>
+    <table><thead><tr><th>م</th><th>التاريخ</th><th>البيان</th><th>الكمية</th><th>رقم الفاتورة</th><th class="num">المبلغ</th></tr></thead><tbody>
+      ${L.map((r, i) => `<tr><td>${i + 1}</td><td>${dateAr(r.date)}</td><td>${esc(r.item)}</td><td>${n(r.qty) ? qtyf(r.qty) + ' ' + esc(r.unit || '') : ''}</td><td>${esc(r.invoiceNo || '')}</td><td class="num">${money(r.cost, false)}</td></tr>`).join('')}
+    </tbody><tfoot><tr><td colspan="5">الإجمالي المطلوب</td><td class="num">${money(sum(L, 'cost'), false)}</td></tr></tfoot></table>
+    ${s.instapay || s.wallet || s.bank ? `<h3>طرق الدفع</h3><p>${s.instapay ? 'إنستاباي: ' + esc(s.instapay) + '<br>' : ''}${s.wallet ? 'محفظة / رقم: ' + esc(s.wallet) + '<br>' : ''}${s.bank ? 'حساب بنكي: ' + esc(s.bank) : ''}</p>` : ''}
+    <div class="sign"><div>توقيع العميل بالاستلام</div><div>التاريخ</div></div>`);
+}
+/** مستخلص بالباقي: قيمة المراحل اللي اتنفذت (+ المشتريات) مقارنة باللي العميل دفعه */
+function dueClaimText(pid) {
+  const c = certificateData(pid), p = c.p;
+  let t = `*${COMPANY_NAME}*\nالسيد / ${p.client || 'العميل'} المحترم\nمشروع: ${p.name}\n\n📋 *مستخلص بالمستحق حتى ${dateAr(today())}*\n\nالأعمال اللي اتنفذت:\n`;
+  c.rows.filter(r => r.prog > 0 && r.price).forEach(r => { t += `• ${r.s.name}: ${r.prog >= 100 ? 'خلصت' : 'منفذ ' + qtyf(r.prog) + '%'} — ${money(r.earned)}${r.prog < 100 ? ' من ' + money(r.price) : ''}\n`; });
+  t += `\nقيمة الأعمال المنفذة: ${money(c.earned)}\n`;
+  if (c.pend) t += `مشتريات للموقع لحسابكم: ${money(c.pend)}\n`;
+  t += `إجمالي المدفوع لحد النهارده: ${money(c.paid)}\n\n*المتبقي المطلوب سداده: ${money(c.due)}*\n`;
+  t += `\n(المستخلص ده = قيمة اللي اتنفذ فعلاً${c.pend ? ' + المشتريات' : ''} − اللي اتدفع)\n` + payLines(p);
+  return t + `\nوشكراً لثقتكم.\n${APPROVER_NAME}`;
+}
+function openDueClaim(pid) {
+  const p = DB.Projects.find(x => x.id === pid); if (!p) return;
+  const c = certificateData(pid);
+  if (c.noPrices) { toast('اكتب قيمة كل مرحلة الأول من «مراحل التنفيذ»', true); return; }
+  if (c.due <= 0) { toast('العميل مش عليه فلوس — دافع قيمة اللي اتنفذ أو أكتر'); return; }
+  claimModal(`📋 مستخلص بالمستحق — ${esc(p.name)}`, dueClaimText(pid), p.clientPhone, async () => {
+    try { await saveRecord('Projects', { lastClaimAt: new Date().toISOString() }, pid, true); } catch (e) { /* مش مشكلة */ }
+  }, () => printCertificate(pid));
+}
+/** مراجعة إشعار سداد من العميل */
+function openReviewPayment(id) {
+  const r = DB.PaymentReports.find(x => x.id === id), L = approvedUnpaidPurchases(r.projectId);
+  $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this)$('#modal-root').innerHTML=''"><div class="modal" style="max-width:520px"><div class="mh"><h3>إشعار سداد — ${esc(projName(r.projectId))}</h3><button class="link gray" onclick="$('#modal-root').innerHTML=''">✕</button></div>
+    <div class="mb"><div class="form">
+      <div class="full res"><div class="l">${dateAr(r.date)} — ${esc(r.method || '')}${r.payer ? ' — من ' + esc(r.payer) : ''}${r.toWhom ? ' — لـ ' + esc(r.toWhom) : ''}</div><div class="v num">${money(r.amount)}</div></div>
+      ${r.note ? `<div class="full small">${esc(r.note)}</div>` : ''}
+      <div class="full">${r.photo ? photosHTML(r.photo, 600) : '<div class="alert a">مفيش صورة تحويل</div>'}</div>
+      <label class="f full"><span>الفلوس دي تتسجل على</span><select id="rv-kind">
+        <option value="stages" ${r.kind !== 'purchases' ? 'selected' : ''}>دفعة على المراحل (في «الدفعات»)</option>
+        <option value="purchases" ${r.kind === 'purchases' ? 'selected' : ''} ${L.length ? '' : 'disabled'}>سداد المشتريات لحسابه (${L.length} بند — ${money(sum(L, 'cost'))})</option></select>
+        <em>سداد المشتريات بيقفل المشتريات بالترتيب، ولو فضل فلوس بتتسجل دفعة</em></label>
+      <div class="full" style="display:flex;justify-content:flex-end;gap:8px">
+        <button class="btn sec" onclick="reviewPayment('${id}','rejected')">✕ رفض</button>
+        <button class="btn" onclick="reviewPayment('${id}','approved')">✓ الفلوس وصلت — سجّلها</button></div>
+    </div></div></div></div>`;
+}
+async function reviewPayment(id, decision) {
+  if (decision === 'rejected' && !confirm('ترفض الإشعار ده؟')) return;
+  try {
+    const res = await apiPost({ action: 'reviewPayment', id, decision, kind: $('#rv-kind') ? $('#rv-kind').value : 'stages' });
+    DB.PaymentReports = DB.PaymentReports.map(r => r.id === id ? { ...r, ...res.report } : r);
+    if (res.payment) DB.ClientPayments.push(res.payment);
+    (res.purchases || []).forEach(u => { DB.ClientPurchases = DB.ClientPurchases.map(r => r.id === u.id ? u : r); });
+    $('#modal-root').innerHTML = ''; toast(decision === 'approved' ? 'اتسجلت الفلوس في حساب العميل' : 'اترفض الإشعار'); render();
+  } catch (e) { alert(e.message); }
+}
+async function savePaySettings() {
+  try {
+    const s = await apiPost({ action: 'setPaySettings', instapay: $('#ps-insta').value, wallet: $('#ps-wallet').value, bank: $('#ps-bank').value });
+    ME.paySettings = s; toast('اتحفظت بيانات الدفع');
+  } catch (e) { alert(e.message); }
+}
+
 /* ---------- مطالبة العميل بعد انتهاء المرحلة ---------- */
 /** المراحل اللي خلصت ومستنية اعتمادك وإرسال المطالبة */
 const stagesAwaitingClaim = () => DB.Stages.filter(s => stageProg(s) >= 100 && !s.approvedAt && n(s.price) > 0 && !(DB.Projects.find(p => p.id === s.projectId) || {}).archived
@@ -2811,7 +2950,7 @@ function claimText(stageId) {
   if (c.prevDue > 0) t += `متأخرات مراحل سابقة: ${money(c.prevDue)}\n`;
   t += `*المطلوب سداده: ${money(c.due)}*\n`;
   if (c.nxt) t += `\n🔨 المرحلة الجاية: ${c.nxt.name}${n(c.nxt.price) ? ' — قيمتها ' + money(c.nxt.price) : ''}\n`;
-  if (portalURL(c.p)) t += `\nتابع الموقع والصور:\n${portalURL(c.p)}\n`;
+  t += payLines(c.p);
   return t + `\nبرجاء السداد لاستمرار العمل بدون توقف، وشكراً لثقتكم.\n${APPROVER_NAME}`;
 }
 /** اعتماد المرحلة (لو لسه) + فتح المطالبة */
@@ -3298,7 +3437,7 @@ function demoMe(db) {
 function demoGetAll() {
   const db = demoDB(), me = demoMe(db);
   if (!me.isOwner && me.status !== 'approved') return { me, data: null };
-  if (me.isOwner) return { me, data: JSON.parse(JSON.stringify(db)) };
+  if (me.isOwner) return { me: { ...me, paySettings: lsGet('demoPay', {}) }, data: JSON.parse(JSON.stringify(db)) };
   const ok = pid => me.projects.includes('*') || me.projects.includes(pid);
   const data = {}; SHEET_NAMES.forEach(s => data[s] = []);
   data.Projects = db.Projects.filter(p => ok(p.id) && !p.archived).map(p => ({ id: p.id, name: p.name, location: p.location, status: p.status, startDate: p.startDate }));
@@ -3325,6 +3464,13 @@ function openSystem() {
     <div class="modal"><div class="mh"><h3>⚙ تحديث الموقع والنسخ الاحتياطي</h3><button class="link gray" onclick="$('#modal-root').innerHTML=''">✕</button></div>
     <div class="mb">
       <div class="alert g" style="margin-bottom:12px">النسخة الحالية: <b>${APP_VERSION}</b> — البيانات محفوظة في Google Sheets، وتحديث الموقع <b>مش بيمسح ولا بيغيّر أي بيانات</b>.</div>
+
+      <div class="card" style="margin-bottom:12px"><h3>💳 بيانات الدفع اللي بتتبعت للعميل</h3>
+        <div class="form">
+          <label class="f full"><span>رابط إنستاباي الخاص بالشركة</span><input id="ps-insta" value="${esc(PAY().instapay || '')}" placeholder="رابط أو اسم الحساب على إنستاباي"></label>
+          <label class="f full"><span>رقم محفظة / فودافون كاش</span><input id="ps-wallet" inputmode="tel" value="${esc(PAY().wallet || '')}"></label>
+          <label class="f full"><span>حساب بنكي (اختياري)</span><input id="ps-bank" value="${esc(PAY().bank || '')}" placeholder="اسم البنك ورقم الحساب"></label>
+          <div class="full" style="display:flex;justify-content:flex-end"><button class="btn" onclick="savePaySettings()">حفظ</button></div></div></div>
 
       <div class="card" style="margin-bottom:12px"><h3>١) تحديث الموقع (الشاشات والأقسام)</h3>
         <p class="small muted">ارفع ملف <b>index.html</b> الجديد. هيتحفظ نسخة من القديم تلقائياً في المستودع (backups) عشان ترجعله لو احتجت، وروابط الربط (API و Client ID) بتتنقل للملف الجديد لوحدها.</p>
@@ -3437,9 +3583,24 @@ function demoClientView(token) {
   const key = st.some(x => n(x.price)) ? 'price' : st.some(x => n(x.budget)) ? 'budget' : '';
   const w = x => key ? n(x[key]) : 1, tw = st.reduce((a, x) => a + w(x), 0);
   const last = (db.DailyReports || []).filter(r => r.projectId === p.id).map(r => r.date).sort().pop() || '';
-  return { project: { name: p.name, location: p.location, client: p.client, startDate: p.startDate, status: p.status },
+  const paidSum = db.ClientPayments.filter(r => r.projectId === p.id).reduce((a, r) => a + n(r.amount), 0);
+  const purch = db.ClientPurchases.filter(r => r.projectId === p.id && r.status !== 'collected' && r.approval !== 'pending').map(r => ({ date: r.date, item: r.item, qty: r.qty, unit: r.unit, cost: n(r.cost) }));
+  const done = st.filter(s => n(s.price) && stageProg(s) > 0).map(s => ({ name: s.name, price: n(s.price), progress: stageProg(s), earned: r2(n(s.price) * stageProg(s) / 100) }));
+  const earned = r2(sum(done, 'earned')), pend = r2(sum(purch, 'cost'));
+  return { account: { earned, paid: paidSum, purchases: purch, purchasesTotal: pend, due: r2(earned + pend - paidSum), stagesDone: done,
+      reports: (db.PaymentReports || []).filter(r => r.projectId === p.id).map(r => ({ date: r.date, amount: n(r.amount), method: r.method, status: r.status })) },
+    pay: lsGet('demoPay', {}),
+    project: { name: p.name, location: p.location, client: p.client, startDate: p.startDate, status: p.status },
     progress: tw ? Math.round(st.reduce((a, x) => a + w(x) * stageProg(x), 0) / tw * 10) / 10 : 0, lastUpdate: last,
     stages: st.map(s => ({ order: s.order, name: s.name, status: s.status, progress: stageProg(s), photos: photoIds(s.photos) })) };
+}
+function demoClientPay(b) {
+  const db = demoDB(), p = db.Projects.find(x => x.clientToken && x.clientToken === b.c);
+  if (!p) throw new Error('الرابط ده مش شغال');
+  db.PaymentReports = db.PaymentReports || [];
+  const now = new Date().toISOString();
+  db.PaymentReports.push({ id: uuid(), projectId: p.id, date: b.date, amount: n(b.amount), method: b.method, payer: b.payer, toWhom: b.toWhom, note: b.note, photo: b.photo || '', kind: b.kind, status: 'pending', createdAt: now, updatedAt: now });
+  lsSet('demoDB4', db);
 }
 function demoPost(b) {
   const db = demoDB(); const now = new Date().toISOString();
@@ -3458,6 +3619,21 @@ function demoPost(b) {
     else { if (!(n(d.amount) > 0)) throw new Error('اكتب المبلغ'); d = { date: d.date || today(), holderEmail: me.email, holderName: me.name, type: 'رد', amount: d.amount, projectId: '', source: d.source || 'خزنة الشركة', notes: d.notes || '', status: 'pending', reviewedAt: '' }; }
     const out = { ...d, id: uuid(), createdBy: me.email, createdAt: now, updatedAt: now };
     db.Custodies.push(out); lsSet('demoDB4', db); return JSON.parse(JSON.stringify(out));
+  }
+  if (b.action === 'approvePurchase' || b.action === 'reviewPayment' || b.action === 'setPaySettings') {
+    if (!me.isOwner) throw new Error('الإجراء ده لصاحب الشركة بس');
+    if (b.action === 'setPaySettings') { const s = { instapay: b.instapay || '', wallet: b.wallet || '', bank: b.bank || '' }; lsSet('demoPay', s); return s; }
+    if (b.action === 'approvePurchase') { const r = db.ClientPurchases.find(x => x.id === b.id); Object.assign(r, { approval: 'approved', approvedAt: now }); lsSet('demoDB4', db); return JSON.parse(JSON.stringify(r)); }
+    db.PaymentReports = db.PaymentReports || [];
+    const r = db.PaymentReports.find(x => x.id === b.id); if (!r || r.status !== 'pending') throw new Error('الإشعار ده اتراجع قبل كده');
+    if (b.decision === 'rejected') { Object.assign(r, { status: 'rejected', reviewedAt: now }); lsSet('demoDB4', db); return { report: r }; }
+    let left = n(r.amount); const closed = [];
+    if (b.kind === 'purchases') db.ClientPurchases.filter(x => x.projectId === r.projectId && x.status !== 'collected' && x.approval !== 'pending').sort((x, y) => String(x.date).localeCompare(String(y.date)))
+      .forEach(x => { if (n(x.cost) > 0 && left + 0.001 >= n(x.cost)) { left = r2(left - n(x.cost)); Object.assign(x, { status: 'collected', collectedDate: r.date, collectedAmount: n(x.cost), collectedFrom: r.payer || 'العميل', collectedBy: '' }); closed.push(JSON.parse(JSON.stringify(x))); } });
+    let payment = null;
+    if (left > 0.009) { payment = { id: uuid(), projectId: r.projectId, date: r.date, type: b.kind === 'purchases' ? 'تصفية حساب' : 'دفعة مرحلة أو دور', amount: left, method: r.method, notes: 'إشعار سداد من صفحة العميل', createdBy: me.email, createdAt: now, updatedAt: now }; db.ClientPayments.push(payment); }
+    Object.assign(r, { status: 'approved', reviewedAt: now, paymentId: payment ? payment.id : '' });
+    lsSet('demoDB4', db); return JSON.parse(JSON.stringify({ report: r, payment, purchases: closed }));
   }
   if (b.action === 'reportCollection') {
     const t = db.CollectionTasks.find(x => x.id === b.id);
@@ -3519,7 +3695,8 @@ function demoPost(b) {
   }
   if (b.action === 'add') { out = { ...b.data, id: uuid(), createdBy: me.email, createdAt: now, updatedAt: now };
     if (b.sheet === 'DailyReports' && !out.reporterName) out.reporterName = me.name;
-    db[b.sheet].push(out);
+    if (b.sheet === 'ClientPurchases') out.approval = me.isOwner ? 'approved' : 'pending';
+    db[b.sheet] = db[b.sheet] || []; db[b.sheet].push(out);
     if (b.sheet === 'DailyReports' && out.stageId && out.progress !== '' && out.progress !== undefined) { const st = db.Stages.find(x => x.id === out.stageId); if (st) { st.progress = Math.max(0, Math.min(100, n(out.progress))); if (st.progress >= 100) st.status = 'منتهية'; else if (st.progress > 0) st.status = 'جارية'; } }
   }
   else if (b.action === 'reviewEdit') {
@@ -3818,7 +3995,7 @@ async function removeExtra(pid, i) {
 /* ============================================================
  *  أرشفة / مسح مشروع نهائياً
  * ============================================================ */
-const PROJECT_SHEETS = ['CollectionTasks', 'MixDesigns', 'Stages', 'ClientPayments', 'ClientPurchases', 'MaterialsGuide', 'Labor', 'Concrete', 'DailyExpenses', 'FixedExpenses', 'ToolsAndWood', 'Recurring', 'Custodies', 'DailyReports'];
+const PROJECT_SHEETS = ['PaymentReports', 'CollectionTasks', 'MixDesigns', 'Stages', 'ClientPayments', 'ClientPurchases', 'MaterialsGuide', 'Labor', 'Concrete', 'DailyExpenses', 'FixedExpenses', 'ToolsAndWood', 'Recurring', 'Custodies', 'DailyReports'];
 const SHEET_AR = { Stages: 'مراحل', ClientPayments: 'دفعات العميل', ClientPurchases: 'مشتريات العميل', MaterialsGuide: 'حركات المون', Labor: 'يوميات وعمالة', Concrete: 'صبات', DailyExpenses: 'نثريات', FixedExpenses: 'مصروفات ثابتة', ToolsAndWood: 'عدة وأخشاب', Recurring: 'التزامات شهرية', Custodies: 'عهد', DailyReports: 'تقارير يومية' };
 async function archiveProject(pid, on) {
   const p = DB.Projects.find(x => x.id === pid); if (!p) return;
@@ -4031,7 +4208,7 @@ function openClientLink(pid) {
   const url = portalURL(p);
   $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this)$('#modal-root').innerHTML=''"><div class="modal" style="max-width:540px"><div class="mh"><h3>🔗 رابط متابعة العميل — ${esc(p.name)}</h3><button class="link gray" onclick="$('#modal-root').innerHTML=''">✕</button></div>
     <div class="mb">
-      <p class="small muted">العميل بيفتح الرابط من غير تسجيل دخول، ويشوف: نسبة الإنجاز، المرحلة الحالية، كل المراحل، وصور تسليم كل مرحلة. <b>مش بيشوف أي فلوس ولا مصروفات.</b></p>
+      <p class="small muted">العميل بيفتح الرابط من غير تسجيل دخول، ويشوف: نسبة الإنجاز، المراحل وصورها، <b>وحسابه</b> (قيمة اللي اتنفذ والمشتريات لحسابه واللي دفعه والمطلوب) وطرق الدفع، ويقدر يسجّل إنه دفع ويرفع صورة التحويل. <b>مش بيشوف مصروفاتك ولا مكسبك.</b></p>
       ${url ? `<div class="alert g" style="word-break:break-all;direction:ltr;text-align:left">${esc(url)}</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn" onclick="navigator.clipboard&&navigator.clipboard.writeText('${esc(url)}').then(()=>toast('اتنسخ الرابط'))">📋 نسخ الرابط</button>
@@ -4048,7 +4225,56 @@ async function setClientToken(pid, on) {
   try { await saveRecord('Projects', { clientToken: on ? newToken() : '' }, pid); openClientLink(pid); } catch (e) { toast(e.message, true); }
 }
 
-/** صفحة العميل */
+/** صفحة العميل: حسابه (اللي اتنفذ − اللي دفعه) + طرق الدفع + تسجيل إنه دفع بصورة التحويل */
+function portalAccount(d) {
+  const a = d.account; if (!a) return '';
+  const s = d.pay || {}, rep = a.reports || [];
+  window._portalD = d;
+  return `<div class="card"><h3>💰 حسابك</h3>
+    ${a.stagesDone.length ? `<h4 style="margin:4px 0 6px">الأعمال اللي اتنفذت</h4>${a.stagesDone.map(x => `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><span>${x.progress >= 100 ? '✅' : '🔨'} ${esc(x.name)}${x.progress < 100 ? ` <span class="small muted">(${qtyf(x.progress)}%)</span>` : ''}</span><b class="num">${money(x.earned, false)}</b></div>`).join('')}` : ''}
+    ${a.purchases.length ? `<h4 style="margin:12px 0 6px">مشتريات للموقع لحسابك</h4>${a.purchases.map(x => `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><span>${esc(x.item)}${n(x.qty) ? ' (' + qtyf(x.qty) + ' ' + esc(x.unit || '') + ')' : ''} <span class="small muted">${dateAr(x.date)}</span></span><b class="num">${money(x.cost, false)}</b></div>`).join('')}` : ''}
+    <div class="kpis" style="margin-top:10px">
+      <div class="kpi"><div class="l">قيمة اللي اتنفذ</div><div class="v num">${money(a.earned)}</div></div>
+      ${a.purchasesTotal ? `<div class="kpi"><div class="l">مشتريات لحسابك</div><div class="v num">${money(a.purchasesTotal)}</div></div>` : ''}
+      <div class="kpi"><div class="l">دفعت</div><div class="v num good">${money(a.paid)}</div></div>
+      <div class="kpi"><div class="l">${a.due > 0 ? 'المطلوب سداده' : 'رصيدك'}</div><div class="v num ${a.due > 0 ? 'bad' : 'good'}">${money(Math.abs(a.due))}</div></div></div>
+    ${s.instapay || s.wallet || s.bank ? `<div class="alert b" style="margin-top:10px"><b>طرق الدفع</b><br>${s.instapay ? `إنستاباي: ${/^https?:/.test(s.instapay) ? `<a href="${esc(s.instapay)}" target="_blank" rel="noopener">${esc(s.instapay)}</a>` : esc(s.instapay)}<br>` : ''}${s.wallet ? 'محفظة / رقم: <b class="num">' + esc(s.wallet) + '</b><br>' : ''}${s.bank ? 'حساب بنكي: ' + esc(s.bank) : ''}</div>` : ''}
+    <div style="margin-top:12px"><button class="btn" onclick="openClientPay()">✓ دفعت — سجّل الدفع وارفع صورة التحويل</button></div>
+    ${rep.length ? `<div style="margin-top:10px">${rep.slice().reverse().map(x => `<div class="small" style="padding:4px 0">• ${dateAr(x.date)} — ${money(x.amount)} (${esc(x.method || '')}) — ${x.status === 'approved' ? '<span class="badge g">اتأكد</span>' : x.status === 'rejected' ? '<span class="badge r">مرفوض — كلم الشركة</span>' : '<span class="badge a">بيتراجع</span>'}</div>`).join('')}</div>` : ''}
+  </div>`;
+}
+function openClientPay() {
+  const a = window._portalD.account;
+  $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this)$('#modal-root').innerHTML=''"><div class="modal" style="max-width:480px"><div class="mh"><h3>تسجيل دفعة</h3><button class="link gray" onclick="$('#modal-root').innerHTML=''">✕</button></div>
+    <div class="mb"><div class="form">
+      <label class="f full"><span>دفعت كام *</span><input id="cp-amt" type="number" inputmode="decimal" value="${a.due > 0 ? a.due : ''}"></label>
+      <label class="f"><span>دفعت إزاي</span><select id="cp-m">${opts(['إنستاباي', 'محفظة / فودافون كاش', 'تحويل بنكي', 'كاش'], 'إنستاباي')}</select></label>
+      <label class="f"><span>التاريخ</span><input id="cp-d" type="date" value="${today()}"></label>
+      <label class="f full"><span>الفلوس اتحولت / اتسلمت لمين</span><input id="cp-to" placeholder="مثلاً: حساب الشركة على إنستاباي / م. فلان"></label>
+      <label class="f full"><span>اسمك (اللي دفع)</span><input id="cp-payer" value="${esc(window._portalD.project.client || '')}"></label>
+      ${a.purchasesTotal ? `<label class="f full"><span>الدفعة دي عن</span><select id="cp-k"><option value="stages">حساب الشغل (المراحل)</option><option value="purchases">المشتريات لحسابي (${money(a.purchasesTotal)})</option></select></label>` : ''}
+      <label class="f full"><span>صورة التحويل</span><input id="cp-ph" type="file" accept="image/*"></label>
+      <label class="f full"><span>ملاحظة</span><input id="cp-n"></label>
+      <div id="cp-err" class="full"></div>
+      <div class="full" style="display:flex;justify-content:flex-end;gap:8px"><button class="btn sec" onclick="$('#modal-root').innerHTML=''">إلغاء</button><button class="btn" id="cp-go" onclick="submitClientPay()">إرسال للشركة</button></div>
+    </div></div></div></div>`;
+}
+async function submitClientPay() {
+  const amount = n($('#cp-amt').value), method = $('#cp-m').value, f = $('#cp-ph').files[0];
+  const err = m => { $('#cp-err').innerHTML = `<div class="err">${esc(m)}</div>`; };
+  if (!(amount > 0)) return err('اكتب المبلغ');
+  if (method !== 'كاش' && !f) return err('ارفع صورة التحويل');
+  $('#cp-go').disabled = true; $('#cp-go').textContent = 'جارِ الإرسال...';
+  try {
+    const photo = f ? await compressImage(f, 1400, 0.72) : '';
+    const body = { action: 'clientPay', c: CLIENT_TOKEN, amount, method, date: $('#cp-d').value, toWhom: $('#cp-to').value, payer: $('#cp-payer').value, note: $('#cp-n').value, kind: $('#cp-k') ? $('#cp-k').value : 'stages', photo, mime: 'image/jpeg' };
+    if (DEMO) demoClientPay(body);
+    else { const res = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) }); const j = await res.json(); if (!j.ok) throw new Error(j.error); }
+    $('#modal-root').innerHTML = '';
+    alert('اتبعت للشركة ✓ — هيتراجع ويتأكد وصول الفلوس');
+    clientPortal(CLIENT_TOKEN);
+  } catch (e) { err(e.message || 'حصل خطأ'); $('#cp-go').disabled = false; $('#cp-go').textContent = 'إرسال للشركة'; }
+}
 async function clientPortal(token) {
   document.body.classList.add('portal');
   $('#tabs').parentElement.style.display = 'none';
@@ -4073,6 +4299,7 @@ async function clientPortal(token) {
         <div class="bar" style="height:14px;background:#333;margin-top:6px"><i style="width:${d.progress}%;background:linear-gradient(90deg,#b8913c,#e9cf8a)"></i></div></div>
       <div class="small" style="margin-top:10px;color:#ccc">${cur ? `المرحلة الحالية: <b style="color:#fff">${esc(cur.name)}</b> (${qtyf(cur.progress)}%)` : '✅ كل المراحل خلصت'} — خلص ${done} من ${d.stages.length} مرحلة${d.lastUpdate ? ' — آخر تحديث ' + dateAr(d.lastUpdate) : ''}</div>
     </div>
+    ${portalAccount(d)}
     <div class="card"><h3>مراحل التنفيذ</h3>
       ${d.stages.map(x => `<div style="padding:10px 0;border-bottom:1px solid var(--line)">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><b>${x.progress >= 100 ? '✅' : x.progress > 0 ? '🔨' : '⏳'} ${esc(x.name)}</b>${progBar(x.progress)}</div>
