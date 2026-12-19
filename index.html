@@ -245,7 +245,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--line);background:#fafaf7}
  * ============================================================ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbxD6a8kvXkwiAVIIw-bLjjna5-B4mlFgqWgAepS9cwG8PRtumLAPG9iumpFIlqhjAo3/exec';                 // مثال: https://script.google.com/macros/s/AKfycb.../exec
 const COMPANY_NAME = 'مجموعة النخبة';
-const APP_VERSION = '2.7';          // رقم نسخة الموقع — بيزيد مع كل تحديث
+const APP_VERSION = '2.8';          // رقم نسخة الموقع — بيزيد مع كل تحديث
 const GITHUB_REPO = 'ELNOKBAGROUPS/Nokhba';   // المستودع اللي الموقع مرفوع عليه (للتحديث من جوه الموقع)
 const COMPANY_SUB = 'للمقاولات والتصميمات المعمارية والإنشائية';
 const COMPANY_EN = 'MK Construction Group';
@@ -297,13 +297,17 @@ const POUR_ELEMENTS = ['أعمدة', 'سقف', 'قواعد'];
 const POUR_METHODS = ['أنفار', 'خلاطة نحلة', 'بامب'];
 const DAILY_CATS = ['فطار وغدا (إعاشة)', 'مواصلات', 'دخان (سجاير ومشروبات)', 'نقل عدة (مشال ونقل)'];
 const FIXED_TYPES = ['مرتب مهندس', 'إيجار المخزن', 'إيجار المكتب', 'مصروف ثابت آخر'];
-const TOOL_OPS = { 'شراء جديد': 1, 'نقل بين المواقع': 0, 'مستهلكات': 0, 'صيانة': 0, 'بنزين / سولار': 0, 'تغيير زيت': 0, 'قطع غيار': 0, 'صرف / هالك': -1 };
+const EXIST_OP = 'عدة موجودة';   // تسجيل عدة موجودة فعلاً في الشغل (من غير شراء)
+const TOOL_OPS = { [EXIST_OP]: 1, 'شراء جديد': 1, 'نقل بين المواقع': 0, 'مستهلكات': 0, 'صيانة': 0, 'بنزين / سولار': 0, 'تغيير زيت': 0, 'قطع غيار': 0, 'صرف / هالك': -1 };
 /** المعدات اللي بتحتاج تشغيل وصيانة — عملياتها: بنزين، زيت، صيانة، قطع غيار */
 const EQUIP_CAT = 'المعدات (تشغيل وصيانة)';
 const EQUIP_OPS = ['بنزين / سولار', 'تغيير زيت', 'صيانة', 'قطع غيار'];
 const OTHER = 'أخرى';
 const MOVE_OP = 'نقل بين المواقع';
-const NO_COST_OPS = ['صرف / هالك', MOVE_OP];
+const NO_COST_OPS = ['صرف / هالك', MOVE_OP, EXIST_OP];
+const MAINT_OPS = ['صيانة', 'قطع غيار', 'بنزين / سولار', 'تغيير زيت'];   // تاب صيانة العدة والمعدات
+/** العمليات اللي ليها تاب لوحدها (مش بتظهر في «المخزن والعدة») */
+const OWN_TAB_OPS = [MOVE_OP, EXIST_OP, ...MAINT_OPS];
 const TOOL_CATS = {
   'مستهلكات ومشتريات عدة': ['مسامير', 'عوقة', 'ميزان خيط', 'ميزان مياه', 'خرطوم مياه للميزان', 'عتلة للفك', 'كوزلك بلاستيك'],
   'الأخشاب والشدات المعدنية': ['ألواح خشب (تزانة)', 'عروق خشب', 'جاكات حديدية', 'خشب تزانة'],
@@ -1102,7 +1106,7 @@ const SECTIONS = {
     sheet: 'ToolsAndWood', title: 'المخزن والعدة والأخشاب', add: 'تسجيل عملية',
     sub: 'كل عدة وخشب في مكانها: المخزن أو أي مشروع — شراء لأي مكان، نقل بين المواقع، صرف/هالك',
     fields: [
-      { k: 'operation', label: 'نوع العملية', type: 'select', optionsFn: v => Object.keys(TOOL_OPS).filter(o => o !== MOVE_OP || v.operation === MOVE_OP), required: true },
+      { k: 'operation', label: 'نوع العملية', type: 'select', optionsFn: v => Object.keys(TOOL_OPS).filter(o => !OWN_TAB_OPS.includes(o) || v.operation === o), required: true },
       { k: 'category', label: 'المجموعة', type: 'select', options: Object.keys(TOOL_CATS), required: true, onchange: 'item' },
       { k: 'item', labelFn: v => v.category === EQUIP_CAT ? 'المعدة' : 'الصنف', label: 'الصنف', type: 'select', optionsFn: v => toolItemOpts(v.category), required: true, onchange: 'length', redraw: true },
       { k: 'itemOther', label: 'اكتب اسم الحاجة', required: true, show: v => v.item === OTHER, hint: 'هتتحفظ وتظهر في الاختيارات المرة الجاية' },
@@ -1140,10 +1144,10 @@ const SECTIONS = {
       { k: 'total', label: 'الإجمالي', money: true, total: true },
       { k: 'projectId', label: 'المكان', fmt: r => (r.operation === MOVE_OP ? `${esc(locName(r.fromLocation))} ← ` : '') + `<b>${esc(locName(r.projectId))}</b>` + stageTag(r) }
     ],
-    extraFilter: { k: 'operation', label: 'كل العمليات', options: Object.keys(TOOL_OPS).filter(o => o !== MOVE_OP) },
-    rowFilter: r => r.operation !== MOVE_OP,
+    extraFilter: { k: 'operation', label: 'كل العمليات', options: Object.keys(TOOL_OPS).filter(o => !OWN_TAB_OPS.includes(o)) },
+    rowFilter: r => !OWN_TAB_OPS.includes(r.operation),
     beforeSave: v => { if (v.item === OTHER) v.item = String(v.itemOther || '').trim(); delete v.itemOther; return v; },
-    top: () => equipBlock() + stockBlock()
+    top: () => `<div class="alert b small">الصيانة والبنزين والزيت ليهم تاب «صيانة العدة»، والعدة الموجودة وأماكنها في تاب «العدة ومكانها»، والنقل في «نقل العدة».</div>`
   }
 };
 
@@ -1184,10 +1188,69 @@ SECTIONS.transfers = {
   ]
 };
 
+const toolBaseFields = () => [
+  { k: 'category', label: 'المجموعة', type: 'select', options: Object.keys(TOOL_CATS), required: true, onchange: 'item' },
+  { k: 'item', labelFn: v => v.category === EQUIP_CAT ? 'المعدة' : 'الصنف', label: 'الصنف', type: 'select', optionsFn: v => toolItemOpts(v.category), required: true, onchange: 'length', redraw: true },
+  { k: 'itemOther', label: 'اكتب اسم الحاجة', required: true, show: v => v.item === OTHER, hint: 'هتتحفظ وتظهر في الاختيارات المرة الجاية' },
+  { k: 'length', label: 'المقاس (الطول)', type: 'select', optionsFn: v => WOOD_LENGTHS_BY_ITEM[v.item] || [], show: v => !!WOOD_LENGTHS_BY_ITEM[v.item], required: true }];
+const fixOther = v => { if (v.item === OTHER) v.item = String(v.itemOther || '').trim(); delete v.itemOther; return v; };
+
+/* ---------- صيانة العدة والمعدات (تاب لوحده) ---------- */
+SECTIONS.maint = {
+  sheet: 'ToolsAndWood', title: 'صيانة العدة والمعدات', add: 'تسجيل صيانة / تشغيل',
+  sub: 'صيانة أي عدة أو معدة، قطع الغيار، البنزين والسولار، وتغيير الزيت — وكل معدة صرفت عليها كام',
+  rowFilter: r => MAINT_OPS.includes(r.operation),
+  fields: [F.date(),
+    { k: 'operation', label: 'نوع العملية', type: 'select', options: MAINT_OPS, def: 'صيانة', required: true, redraw: true },
+    ...toolBaseFields(),
+    { k: 'qty', labelFn: v => v.operation === 'بنزين / سولار' ? 'الكمية (لتر)' : 'الكمية / العدد', label: 'الكمية', type: 'number', def: 1, required: true },
+    { k: 'unitCost', labelFn: v => v.operation === 'بنزين / سولار' ? 'سعر اللتر' : 'السعر', label: 'السعر', type: 'number', required: true },
+    { k: 'total', label: 'الإجمالي', type: 'number', calc: v => r2(n(v.qty) * n(v.unitCost)) },
+    { k: 'meter', label: 'قراءة العداد / ساعات التشغيل', type: 'number', hint: 'اختياري — بيساعد تعرف ميعاد تغيير الزيت الجاي' },
+    { ...F.project(false, STORE), label: 'العدة شغالة فين (المصروف يتحسب على)' },
+    { k: 'supplier', label: 'الورشة / المحل', dl: 'sup' },
+    F.paid('paid', 'المدفوع (وصله)'), F.paidFrom(), F.due(),
+    F.stage(),
+    { k: 'notes', label: 'إيه اللي اتعمل', type: 'textarea', full: true }],
+  beforeSave: fixOther,
+  columns: [
+    { k: 'date', label: 'التاريخ', fmt: r => dateAr(r.date) },
+    { k: 'item', label: 'العدة / المعدة', fmt: r => `<b>${esc(r.item)}</b><div class="small muted">${esc(r.category)}</div>` },
+    { k: 'operation', label: 'العملية', fmt: r => `<span class="badge b">${esc(r.operation)}</span>${r.operation === 'بنزين / سولار' ? ` <span class="small">${qtyf(r.qty)} لتر</span>` : ''}${r.meter ? `<div class="small muted">عداد ${qtyf(r.meter)}</div>` : ''}` },
+    { k: 'notes', label: 'التفاصيل', cls: 'small', fmt: r => esc(r.notes || '') + (r.supplier ? `<div class="small muted">${contactLink(r.supplier)}</div>` : '') },
+    { k: 'projectId', label: 'المكان', fmt: r => esc(locName(r.projectId)) + stageTag(r) },
+    { k: 'total', label: 'التكلفة', money: true, total: true }
+  ],
+  extraFilter: { k: 'operation', label: 'كل العمليات', options: MAINT_OPS },
+  top: () => equipBlock()
+};
+
+/* ---------- العدة الموجودة ومكانها (تاب لوحده) ---------- */
+SECTIONS.stock = {
+  sheet: 'ToolsAndWood', title: 'العدة الموجودة ومكانها', add: 'إضافة عدة موجودة',
+  sub: 'سجّل العدة والخشب اللي عندك فعلاً في الشغل أو المخزن (من غير ما تتحسب مشتريات) — والجدول بيوضح كل حاجة موجودة فين',
+  rowFilter: r => r.operation === EXIST_OP,
+  initValues: v => { v.operation = EXIST_OP; },
+  fields: [...toolBaseFields(),
+    { k: 'qty', label: 'العدد / الكمية', type: 'number', required: true },
+    { ...F.project(false, STORE), label: 'موجودة فين' },
+    { k: 'date', label: 'تاريخ التسجيل', type: 'date', def: today, required: true },
+    { k: 'notes', label: 'ملاحظات (حالتها، رقمها...)', type: 'textarea', full: true }],
+  beforeSave: v => { v.operation = EXIST_OP; v.unitCost = 0; v.total = 0; return fixOther(v); },
+  columns: [
+    { k: 'date', label: 'اتسجلت', fmt: r => dateAr(r.date) },
+    { k: 'item', label: 'العدة', fmt: r => `<b>${esc(r.item)}</b>${r.length ? ` <span class="small muted">(${esc(r.length)})</span>` : ''}<div class="small muted">${esc(r.category)}</div>` },
+    { k: 'qty', label: 'العدد', fmt: r => qtyf(r.qty), cls: 'num' },
+    { k: 'projectId', label: 'مكانها', fmt: r => `<b>${esc(locName(r.projectId))}</b>` },
+    { k: 'notes', label: 'ملاحظات', cls: 'small muted' }
+  ],
+  top: () => stockBlock()
+};
+
 const TABS = [
   ['dashboard', 'لوحة التحكم'], ['debts', 'المديونيات والتنبيهات'], ['projects', 'المشاريع والاتفاقات'], ['stages', 'مراحل التنفيذ'], ['reports', 'التقارير اليومية'], ['payments', 'الدفعات والعملاء'], ['collections', 'تحصيل من العملاء'],
   ['custody', 'العهدة'], ['purchases', 'مشتريات لحساب العميل'], ['materials', 'المون (استرشادي)'], ['mixes', 'خلطات المتر المكعب'], ['contacts', 'دليل الصنايعية والموردين'], ['labor', 'اليوميات والعمالة'],
-  ['concrete', 'الصبة'], ['daily', 'النثريات والإعاشة'], ['fixed', 'المصروفات الثابتة'], ['recurring', 'الالتزامات الشهرية'], ['tools', 'المخزن والعدة'], ['transfers', 'نقل العدة']
+  ['concrete', 'الصبة'], ['daily', 'النثريات والإعاشة'], ['fixed', 'المصروفات الثابتة'], ['recurring', 'الالتزامات الشهرية'], ['tools', 'المخزن والعدة'], ['stock', 'العدة ومكانها'], ['transfers', 'نقل العدة'], ['maint', 'صيانة العدة']
 ];
 
 function contractDetail(r) {
@@ -1205,14 +1268,14 @@ function getF(id) { return FILTERS[id] ||= { projectId: '', from: '', to: '', q:
 
 function visibleTabs() {
   if (isOwner()) return [...TABS, ['requests', 'طلبات التعديل'], ['users', 'المستخدمين']];
-  return [['dashboard', 'الرئيسية'], ...TABS.filter(([id]) => ME && Object.keys(SHEET_SECTION).some(sh => (SHEET_SECTION[sh] === id || (id === 'transfers' && sh === 'ToolsAndWood')) && canSheet(sh)))];
+  return [['dashboard', 'الرئيسية'], ...TABS.filter(([id]) => ME && Object.keys(SHEET_SECTION).some(sh => (SHEET_SECTION[sh] === id || (['transfers', 'maint', 'stock'].includes(id) && sh === 'ToolsAndWood')) && canSheet(sh)))];
 }
 const tabAllowed = id => visibleTabs().some(([t]) => t === id);
 const TAB_GROUPS = [
   ['main', '🏠 الرئيسية', ['dashboard', 'debts']],
   ['proj', '🏗 المشاريع', ['projects', 'stages', 'reports', 'payments', 'collections', 'purchases']],
   ['exp', '👷 المصروفات', ['labor', 'concrete', 'daily', 'materials', 'mixes', 'tools']],
-  ['move', '🚚 نقل العدة', ['transfers']],
+  ['move', '🧰 العدة', ['stock', 'transfers', 'maint']],
   ['dir', '📇 الدليل', ['contacts']],
   ['money', '💰 الفلوس', ['custody', 'fixed', 'recurring']],
   ['admin', '⚙ الإدارة', ['requests', 'users']]
@@ -2598,16 +2661,17 @@ async function submitReportCollection(id) {
 }
 /* ---------- المعدات: تشغيل وصيانة ---------- */
 function equipBlock() {
-  const R = DB.ToolsAndWood.filter(r => r.category === EQUIP_CAT);
+  const R = DB.ToolsAndWood.filter(r => r.category === EQUIP_CAT || MAINT_OPS.includes(r.operation));
   const items = [...new Set([...(TOOL_CATS[EQUIP_CAT] || []), ...R.map(r => r.item)])].filter(x => x && x !== OTHER);
+  const catOf = it => (R.find(r => r.item === it) || {}).category || EQUIP_CAT;
   const rows = items.map(it => {
     const L = R.filter(r => r.item === it), c = op => r2(sum(L.filter(r => r.operation === op), 'total'));
     const oil = L.filter(r => r.operation === 'تغيير زيت').sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
     const days = oil ? Math.round((new Date(today()) - new Date(oil.date)) / 864e5) : null;
     return { it, fuel: c('بنزين / سولار'), liters: r2(sum(L.filter(r => r.operation === 'بنزين / سولار'), 'qty')), oil: c('تغيير زيت'), maint: c('صيانة'), parts: c('قطع غيار'), buy: c('شراء جديد'), oilRec: oil, days, used: L.length };
   }).filter(x => x.used || (TOOL_CATS[EQUIP_CAT] || []).includes(x.it));
-  const btn = (it, op) => `<button class="link" onclick="openForm('tools', null, { category: '${EQUIP_CAT}', item: '${esc(it)}', operation: '${op}' })">${op === 'بنزين / سولار' ? '⛽ بنزين' : op === 'تغيير زيت' ? '🛢 زيت' : op === 'صيانة' ? '🔧 صيانة' : '⚙ قطع غيار'}</button>`;
-  return `<div class="card"><h3>🚜 المعدات — التشغيل والصيانة</h3>
+  const btn = (it, op) => `<button class="link" onclick="openForm('maint', null, { category: '${esc(catOf(it))}', item: '${esc(it)}', operation: '${op}' })">${op === 'بنزين / سولار' ? '⛽ بنزين' : op === 'تغيير زيت' ? '🛢 زيت' : op === 'صيانة' ? '🔧 صيانة' : '⚙ قطع غيار'}</button>`;
+  return `<div class="card"><h3>🔧 العدة والمعدات — التشغيل والصيانة</h3>
     <div class="tbl-wrap"><table><thead><tr><th>المعدة</th><th>بنزين / سولار</th><th>تغيير زيت</th><th>صيانة</th><th>قطع غيار</th><th>إجمالي التشغيل</th><th>آخر تغيير زيت</th><th>سجّل</th></tr></thead><tbody>
       ${rows.map(x => `<tr><td><b>${esc(x.it)}</b></td><td class="num">${money(x.fuel, false)}${x.liters ? `<div class="small muted">${qtyf(x.liters)} لتر</div>` : ''}</td>
         <td class="num">${money(x.oil, false)}</td><td class="num">${money(x.maint, false)}</td><td class="num">${money(x.parts, false)}</td>
@@ -2793,7 +2857,7 @@ function toolMoves(excludeId) {
     if (r.id === excludeId) return;
     const base = { key: r.item + '|' + (r.length || ''), item: r.item, length: r.length || '', cat: r.category };
     const q = n(r.qty), to = r.projectId || '';
-    if (r.operation === 'شراء جديد') out.push({ ...base, loc: to, qty: q });
+    if (r.operation === 'شراء جديد' || r.operation === EXIST_OP) out.push({ ...base, loc: to, qty: q });
     if (r.operation === 'صرف / هالك') out.push({ ...base, loc: to, qty: -q });
     if (r.operation === MOVE_OP) { out.push({ ...base, loc: r.fromLocation || '', qty: -q }); out.push({ ...base, loc: to, qty: q }); }
   });
@@ -2806,7 +2870,7 @@ function stockAt(item, length, loc, excludeId) {
 function stockBlock() {
   const moves = toolMoves();
   if (!moves.length) return '';
-  const f = getF('tools');
+  const f = getF('stock');
   const rows = {};
   moves.forEach(m => {
     const r = rows[m.key] ||= { item: m.item, length: m.length, cat: m.cat, loc: {}, total: 0 };
@@ -2819,7 +2883,7 @@ function stockBlock() {
   return `<div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
       <h3 style="margin:0">العدة والخشب موجودة فين</h3>
-      <select style="max-width:240px" onchange="getF('tools').stockLoc=this.value;render()">
+      <select style="max-width:240px" onchange="getF('stock').stockLoc=this.value;render()">
         <option value="all" ${sel === 'all' ? 'selected' : ''}>كل الأماكن</option><option value="" ${sel === '' ? 'selected' : ''}>${STORE}</option>
         ${activeProjects().map(p => `<option value="${p.id}" ${sel === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
     <div class="tbl-wrap"><table>
@@ -2828,7 +2892,7 @@ function stockBlock() {
         ${shown.map(l => `<td class="num ${(r.loc[l] || 0) < 0 ? 'bad' : ''}">${r.loc[l] ? qtyf(r.loc[l]) : '<span class="muted">—</span>'}</td>`).join('')}
         ${sel === 'all' ? `<td class="num"><b>${qtyf(r.total)}</b></td>` : ''}</tr>`).join('')}</tbody>
     </table>${list.length ? '' : '<div class="empty">مفيش عدة في المكان ده</div>'}</div>
-    <p class="small muted">«شراء جديد» بيزوّد في المكان اللي اتشترت له، و«نقل» بيطلّع من مكان ويدخّل في مكان، و«صرف / هالك» بينقص.</p></div>`;
+    <p class="small muted">«عدة موجودة» و«شراء جديد» بيزوّدوا في مكانهم، و«نقل العدة» بيطلّع من مكان ويدخّل في مكان، و«صرف / هالك» بينقص.</p></div>`;
 }
 
 /* ============================================================
