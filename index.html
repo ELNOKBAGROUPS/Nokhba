@@ -245,7 +245,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--line);background:#fafaf7}
  * ============================================================ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbxD6a8kvXkwiAVIIw-bLjjna5-B4mlFgqWgAepS9cwG8PRtumLAPG9iumpFIlqhjAo3/exec';                 // مثال: https://script.google.com/macros/s/AKfycb.../exec
 const COMPANY_NAME = 'مجموعة النخبة';
-const APP_VERSION = '2.9';          // رقم نسخة الموقع — بيزيد مع كل تحديث
+const APP_VERSION = '3.0';          // رقم نسخة الموقع — بيزيد مع كل تحديث
 const GITHUB_REPO = 'ELNOKBAGROUPS/Nokhba';   // المستودع اللي الموقع مرفوع عليه (للتحديث من جوه الموقع)
 const COMPANY_SUB = 'للمقاولات والتصميمات المعمارية والإنشائية';
 const COMPANY_EN = 'MK Construction Group';
@@ -701,7 +701,7 @@ const SECTIONS = {
       { k: 'order', label: '#', cls: 'num' },
       { k: 'name', label: 'المرحلة', fmt: r => `<b>${esc(r.name)}</b>` },
       { k: 'projectId', label: 'المشروع', fmt: r => esc(projName(r.projectId)) },
-      { k: 'status', label: 'الحالة', fmt: r => `<span class="badge ${r.status === 'منتهية' ? 'g' : r.status === 'جارية' ? 'b' : ''}">${esc(r.status)}</span>` },
+      { k: 'status', label: 'الحالة', fmt: r => { const st = stageProg(r) >= 100 ? 'منتهية' : stageProg(r) > 0 && r.status === 'لم تبدأ' ? 'جارية' : r.status; return `<span class="badge ${st === 'منتهية' ? 'g' : st === 'جارية' ? 'b' : ''}">${esc(st)}</span>`; } },
       { k: 'progress', label: 'الإنجاز', fmt: r => progBar(stageProg(r)) + (photoIds(r.photos).length ? `<div class="small muted">📷 ${photoIds(r.photos).length} صورة تسليم</div>` : '') },
       { k: 'price', label: 'قيمة المرحلة', fmt: r => n(r.price) ? money(r.price, false) : '—', cls: 'num' },
       { k: 'budget', label: 'المتوقع صرفه', fmt: r => n(r.budget) ? money(r.budget, false) : '—', cls: 'num' },
@@ -711,6 +711,8 @@ const SECTIONS = {
     noDateFilter: true,
     sort: (a, b) => projName(a.projectId).localeCompare(projName(b.projectId)) || n(a.order) - n(b.order),
     initValues: v => { v.order = (Math.max(0, ...stagesOf(v.projectId).map(s => n(s.order))) + 1); },
+    // الحالة ونسبة الإنجاز لازم يمشوا مع بعض
+    beforeSave: v => { if (n(v.progress) >= 100) v.status = 'منتهية'; else if (v.status === 'منتهية' && !n(v.progress)) v.progress = 100; else if (n(v.progress) > 0 && v.status === 'لم تبدأ') v.status = 'جارية'; return v; },
     top: f => stagesBlock(f)
   },
 
@@ -1172,7 +1174,7 @@ SECTIONS.transfers = {
     { k: 'item', labelFn: v => v.category === EQUIP_CAT ? 'المعدة' : 'الصنف', label: 'الصنف', type: 'select', optionsFn: v => toolItemOpts(v.category), required: true, onchange: 'length', redraw: true },
     { k: 'itemOther', label: 'اكتب اسم الحاجة', required: true, show: v => v.item === OTHER, hint: 'هتتحفظ وتظهر في الاختيارات المرة الجاية' },
     { k: 'length', label: 'المقاس (الطول)', type: 'select', optionsFn: v => WOOD_LENGTHS_BY_ITEM[v.item] || [], show: v => !!WOOD_LENGTHS_BY_ITEM[v.item], required: true },
-    { k: 'qty', label: 'الكمية / العدد', type: 'number', required: true, hintFn: v => v.item && v.item !== OTHER ? `الموجود في ${locName(v.fromLocation || '')}: ${qtyf(stockAt(v.item, v.length, v.fromLocation || '', FORM && FORM.recId))}` : '' },
+    { k: 'qty', label: 'الكمية / العدد', type: 'number', required: true, hintFn: v => v.item && v.item !== OTHER && isOwner() ? `الموجود في ${locName(v.fromLocation || '')}: ${qtyf(stockAt(v.item, v.length, v.fromLocation || '', FORM && FORM.recId))}` : '' },
     { k: 'fromLocation', label: 'كانت فين (من)', type: 'location', section: 'النقلة', redraw: true },
     { ...F.project(false, STORE), label: 'اتنقلت فين (إلى)' },
     { k: 'supplier', label: 'العربية / السواق اللي نقلها', dl: 'sup', hint: 'اسم العربية أو صاحبها — لو مسجّل في الدليل بيظهر رقمه' },
@@ -1183,7 +1185,7 @@ SECTIONS.transfers = {
   validate: v => {
     if ((v.fromLocation || '') === (v.projectId || '')) return 'مكان «من» و«إلى» لازم يكونوا مختلفين';
     const avail = stockAt(v.item, v.length, v.fromLocation || '', FORM.recId);
-    if (n(v.qty) > avail + 0.0001) return `الموجود من ${v.item}${v.length ? ' ' + v.length : ''} في ${locName(v.fromLocation)} = ${qtyf(avail)} بس`;
+    if (isOwner() && n(v.qty) > avail + 0.0001) return `الموجود من ${v.item}${v.length ? ' ' + v.length : ''} في ${locName(v.fromLocation)} = ${qtyf(avail)} بس`;
     return '';
   },
   beforeSave: v => { v.operation = MOVE_OP; v.unitCost = 0; if (v.item === OTHER) v.item = String(v.itemOther || '').trim(); delete v.itemOther; return v; },
@@ -1254,7 +1256,7 @@ SECTIONS.stock = {
     { k: 'projectId', label: 'مكانها', fmt: r => `<b>${esc(locName(r.projectId))}</b>` },
     { k: 'notes', label: 'ملاحظات', cls: 'small muted' }
   ],
-  top: () => stockBlock()
+  top: () => isOwner() ? stockBlock() : '<div class="alert b small">جدول أماكن العدة كلها بيظهر لصاحب الشركة — هنا بتشوف اللي إنت سجّلته.</div>'
 };
 
 /* ---------- إيجار العدة ---------- */
@@ -1311,7 +1313,7 @@ SECTIONS.rentout = {
   noProjectFilter: true, noProjectReq: true,
   initValues: v => { v.rentUnit = 'يوم'; },
   fields: [...toolBaseFields(),
-    { k: 'qty', label: 'العدد', type: 'number', def: 1, required: true, hintFn: v => v.item && v.item !== OTHER ? `الموجود في ${locName(v.fromLocation || '')}: ${qtyf(stockAt(v.item, '', v.fromLocation || '', FORM && FORM.recId))}` : '' },
+    { k: 'qty', label: 'العدد', type: 'number', def: 1, required: true, hintFn: v => v.item && v.item !== OTHER && isOwner() ? `الموجود في ${locName(v.fromLocation || '')}: ${qtyf(stockAt(v.item, v.length, v.fromLocation || '', FORM && FORM.recId))}` : '' },
     { k: 'fromLocation', label: 'طالعة من (مكانها عندنا)', type: 'location', redraw: true },
     { k: 'renter', label: 'مأجّرة لمين', dl: 'sup', required: true },
     { k: 'renterPhone', label: 'تليفونه', type: 'tel' },
@@ -1327,8 +1329,8 @@ SECTIONS.rentout = {
     F.due(),
     F.notes()],
   validate: v => {
-    const avail = stockAt(v.item, '', v.fromLocation || '', FORM.recId);
-    if (!FORM.recId && n(v.qty) > avail + 0.0001) return `الموجود من ${v.item} في ${locName(v.fromLocation)} = ${qtyf(avail)} بس — سجّلها الأول في «العدة ومكانها»`;
+    const avail = stockAt(v.item, v.length, v.fromLocation || '', FORM.recId);
+    if (isOwner() && !FORM.recId && n(v.qty) > avail + 0.0001) return `الموجود من ${v.item} في ${locName(v.fromLocation)} = ${qtyf(avail)} بس — سجّلها الأول في «العدة ومكانها»`;
     return '';
   },
   beforeSave: v => { if (!n(v.rentPeriods)) v.rentPeriods = rentPeriodsOf(v) || 1; return fixOther(v); },
@@ -1630,7 +1632,7 @@ async function submitForm() {
     if (parts) { for (const r of parts) await saveRecord(S.sheet, r, null, true); toast(`تم حفظ ${parts.length} سجل`); }
     else {
       const rec = await saveRecord(S.sheet, v, FORM.recId);
-      if (S.afterSave) { const nAdded = await S.afterSave(rec, v); if (nAdded) toast(`اتسجل ${nAdded} فرد في اليوميات`); }
+      if (S.afterSave && !FORM.recId) { const nAdded = await S.afterSave(rec, v); if (nAdded) toast(`اتسجل ${nAdded} فرد في اليوميات`); }
     }
     closeForm(); render();
   } catch (e) { $('#form-err').innerHTML = `<div class="err">${esc(e.message)}</div>`; }
@@ -2492,7 +2494,7 @@ function stagesBlock(f) {
     <td class="num">${money(c.daily, false)}</td><td class="num">${money(c.tools, false)}</td><td class="num"><b>${money(c.total, false)}</b></td>
     <td class="num small">${c.volume && c.total ? money(c.total / c.volume, false) : '—'}</td>
     <td style="min-width:90px"><div class="bar"><i style="width:${grand ? c.total / grand * 100 : 0}%"></i></div><div class="small muted">${grand ? (c.total / grand * 100).toFixed(1) : 0}%</div></td>${extra}</tr>`;
-  const budgetCells = s => { const pr = n(s.price), b = n(s.budget), c = stageCost(s.id).total; return `<td>${progBar(stageProg(s))}</td><td class="num">${pr ? money(pr, false) : '—'}</td><td class="num">${b ? money(b, false) : '—'}</td><td class="num ${b && c > b ? 'bad' : 'good'}">${b ? money(b - c, false) : '—'}</td><td class="num ${pr && c > pr ? 'bad' : 'good'}">${pr ? money(pr - c, false) : '—'}</td><td><span class="badge ${s.status === 'منتهية' ? 'g' : s.status === 'جارية' ? 'b' : ''}">${esc(s.status)}</span></td>`; };
+  const budgetCells = s => { const pr = n(s.price), b = n(s.budget), c = stageCost(s.id).total; return `<td>${progBar(stageProg(s))}</td><td class="num">${pr ? money(pr, false) : '—'}</td><td class="num">${b ? money(b, false) : '—'}</td><td class="num ${b && c > b ? 'bad' : 'good'}">${b ? money(b - c, false) : '—'}</td><td class="num ${pr && c > pr ? 'bad' : 'good'}">${pr ? money(pr - c, false) : '—'}</td><td>${(st => `<span class="badge ${st === 'منتهية' ? 'g' : st === 'جارية' ? 'b' : ''}">${esc(st)}</span>`)(stageProg(s) >= 100 ? 'منتهية' : s.status)}</td>`; };
   const totPrice = sum(stages, 'price'), totBudget = sum(stages, 'budget');
   return `<div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
@@ -2963,7 +2965,7 @@ function toolMoves(excludeId) {
   const out = [];   // { key, item, length, cat, loc, qty }
   (DB.Rentals || []).forEach(r => {
     if (r.id === excludeId || r.returnedAt || !r.item) return;
-    out.push({ key: r.item + '|', item: r.item, length: '', cat: r.category || '', loc: r.fromLocation || '', qty: -n(r.qty) });
+    out.push({ key: r.item + '|' + (r.length || ''), item: r.item, length: r.length || '', cat: r.category || '', loc: r.fromLocation || '', qty: -n(r.qty) });
   });
   DB.ToolsAndWood.forEach(r => {
     if (r.id === excludeId) return;
