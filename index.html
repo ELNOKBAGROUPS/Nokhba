@@ -245,7 +245,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--line);background:#fafaf7}
  * ============================================================ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbxD6a8kvXkwiAVIIw-bLjjna5-B4mlFgqWgAepS9cwG8PRtumLAPG9iumpFIlqhjAo3/exec';                 // مثال: https://script.google.com/macros/s/AKfycb.../exec
 const COMPANY_NAME = 'مجموعة النخبة';
-const APP_VERSION = '3.4';          // رقم نسخة الموقع — بيزيد مع كل تحديث
+const APP_VERSION = '3.5';          // رقم نسخة الموقع — بيزيد مع كل تحديث
 const GITHUB_REPO = 'ELNOKBAGROUPS/Nokhba';   // المستودع اللي الموقع مرفوع عليه (للتحديث من جوه الموقع)
 const COMPANY_SUB = 'للمقاولات والتصميمات المعمارية والإنشائية';
 const COMPANY_EN = 'MK Construction Group';
@@ -3175,8 +3175,7 @@ function repHeader(title, p, extra = '') {
     ${p.id ? `<div class="info">
       <div><span>المشروع</span><b>${esc(p.name)}</b></div><div><span>الموقع</span><b>${esc(p.location || '—')}</b></div>
       <div><span>المالك / العميل</span><b>${esc(p.client || '—')}</b></div><div><span>تاريخ البدء</span><b>${dateAr(p.startDate) || '—'}</b></div>
-      ${p.contractType !== undefined ? `<div style="grid-column:span 2"><span>طريقة الاتفاق</span><b>${esc(CONTRACT_TYPES[p.contractType] || '—')} ${contractDetail(p).replace(/<[^>]+>/g, ' ')}</b></div>` : ''}
-      <div style="grid-column:span ${p.contractType !== undefined ? 2 : 4}"><span>نسبة إنجاز المشروع</span><b>${prog === null ? '—' : qtyf(prog) + '%'}</b>${prog === null ? '' : `<div class="pbar"><i style="width:${prog}%"></i></div>`}</div>
+      <div style="grid-column:span 4"><span>نسبة إنجاز المشروع</span><b>${prog === null ? '—' : qtyf(prog) + '%'}</b>${prog === null ? '' : `<div class="pbar"><i style="width:${prog}%"></i></div>`}</div>
     </div>` : ''}${extra}`;
 }
 
