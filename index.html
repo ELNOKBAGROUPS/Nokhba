@@ -245,7 +245,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--line);background:#fafaf7}
  * ============================================================ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbxD6a8kvXkwiAVIIw-bLjjna5-B4mlFgqWgAepS9cwG8PRtumLAPG9iumpFIlqhjAo3/exec';                 // مثال: https://script.google.com/macros/s/AKfycb.../exec
 const COMPANY_NAME = 'مجموعة النخبة';
-const APP_VERSION = '2.3';          // رقم نسخة الموقع — بيزيد مع كل تحديث
+const APP_VERSION = '2.4';          // رقم نسخة الموقع — بيزيد مع كل تحديث
 const GITHUB_REPO = 'ELNOKBAGROUPS/Nokhba';   // المستودع اللي الموقع مرفوع عليه (للتحديث من جوه الموقع)
 const COMPANY_SUB = 'للمقاولات والتصميمات المعمارية والإنشائية';
 const COMPANY_EN = 'MK Construction Group';
@@ -427,6 +427,7 @@ async function loadAll() {
   try {
     const { me, data } = await apiGetAll();
     ME = me;
+    if (ME && Array.isArray(ME.custody)) withBal(ME.custody);
     if (!ME.isOwner && ME.status !== 'approved') { showPending(); return; }
     SHEET_NAMES.forEach(s => DB[s] = (data && data[s]) || []);
     if (!tabAllowed(CURRENT)) CURRENT = 'dashboard';
@@ -1885,7 +1886,13 @@ function custodyLines(db, email) {
   let bal = 0; L.forEach(l => { bal = r2(bal + l.inn - l.out); l.bal = bal; });
   return L;
 }
-const custodySum = L => ({ inn: r2(sum(L, 'inn')), out: r2(sum(L, 'out')), bal: L.length ? L[L.length - 1].bal : 0,
+/** يرتّب الكشف ويحسب الرصيد بعد كل حركة (كشف السيرفر بييجي من غير رصيد) */
+function withBal(L) {
+  L.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  let bal = 0; L.forEach(l => { bal = r2(bal + n(l.inn) - n(l.out)); l.bal = bal; });
+  return L;
+}
+const custodySum = L => ({ inn: r2(sum(L, 'inn')), out: r2(sum(L, 'out')), bal: r2(sum(L, 'inn') - sum(L, 'out')),
   received: r2(sum(L.filter(l => l.kind === 'استلام عهدة'), 'inn')), collected: r2(sum(L.filter(l => l.kind === 'تحصيل مشتريات' || l.kind === 'تحصيل من العميل'), 'inn')),
   spent: r2(sum(L.filter(l => l.kind === 'صرف' || l.kind === 'سداد مديونية'), 'out')), returned: r2(sum(L.filter(l => l.kind === 'رد عهدة'), 'out')) });
 
