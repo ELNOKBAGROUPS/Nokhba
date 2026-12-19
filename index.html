@@ -245,7 +245,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--line);background:#fafaf7}
  * ============================================================ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbxD6a8kvXkwiAVIIw-bLjjna5-B4mlFgqWgAepS9cwG8PRtumLAPG9iumpFIlqhjAo3/exec';                 // مثال: https://script.google.com/macros/s/AKfycb.../exec
 const COMPANY_NAME = 'مجموعة النخبة';
-const APP_VERSION = '3.3';          // رقم نسخة الموقع — بيزيد مع كل تحديث
+const APP_VERSION = '3.4';          // رقم نسخة الموقع — بيزيد مع كل تحديث
 const GITHUB_REPO = 'ELNOKBAGROUPS/Nokhba';   // المستودع اللي الموقع مرفوع عليه (للتحديث من جوه الموقع)
 const COMPANY_SUB = 'للمقاولات والتصميمات المعمارية والإنشائية';
 const COMPANY_EN = 'MK Construction Group';
@@ -3588,10 +3588,11 @@ function demoClientView(token, pin) {
   const last = (db.DailyReports || []).filter(r => r.projectId === p.id).map(r => r.date).sort().pop() || '';
   const paidSum = db.ClientPayments.filter(r => r.projectId === p.id).reduce((a, r) => a + n(r.amount), 0);
   const purch = db.ClientPurchases.filter(r => r.projectId === p.id && r.status !== 'collected' && r.approval !== 'pending').map(r => ({ date: r.date, item: r.item, qty: r.qty, unit: r.unit, cost: n(r.cost) }));
+  const purchPaid = db.ClientPurchases.filter(r => r.projectId === p.id && r.status === 'collected' && r.approval !== 'pending').map(r => ({ date: r.date, item: r.item, qty: r.qty, unit: r.unit, cost: n(r.cost), paidDate: r.collectedDate || '' }));
   const done = st.filter(s => n(s.price) && stageProg(s) > 0).map(s => ({ name: s.name, price: n(s.price), progress: stageProg(s), earned: r2(n(s.price) * stageProg(s) / 100) }));
   const earned = r2(sum(done, 'earned')), pend = r2(sum(purch, 'cost'));
-  return { account: { earned, paid: paidSum, purchases: purch, purchasesTotal: pend, due: r2(earned + pend - paidSum), stagesDone: done,
-      reports: (db.PaymentReports || []).filter(r => r.projectId === p.id).map(r => ({ date: r.date, amount: n(r.amount), method: r.method, status: r.status })) },
+  return { account: { earned, paid: paidSum, purchases: purch, purchasesTotal: pend, purchasesPaid: purchPaid, due: r2(earned + pend - paidSum), stagesDone: done,
+      reports: (db.PaymentReports || []).filter(r => r.projectId === p.id).map(r => ({ date: r.date, amount: n(r.amount), method: r.method, status: r.status, kind: r.kind || 'stages' })) },
     pay: lsGet('demoPay', {}),
     project: { name: p.name, location: p.location, client: p.client, startDate: p.startDate, status: p.status },
     progress: tw ? Math.round(st.reduce((a, x) => a + w(x) * stageProg(x), 0) / tw * 10) / 10 : 0, lastUpdate: last,
@@ -4280,16 +4281,35 @@ function copyClientLink(pid) {
 }
 
 /** صفحة العميل: حسابه (اللي اتنفذ − اللي دفعه) + طرق الدفع + تسجيل إنه دفع بصورة التحويل */
+/** صفحة العميل: مستحقات المشتريات اللي اتشرت لحسابه (المطلوب + اللي اتسدد) */
+function portalPurchases(d) {
+  const a = d.account; if (!a) return '';
+  const due = a.purchases || [], paid = a.purchasesPaid || [];
+  if (!due.length && !paid.length) return '';
+  const line = (x, ok) => `<div style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--line)${ok ? ';opacity:.65' : ''}"><span>${ok ? '✅' : '🛒'} ${esc(x.item)}${n(x.qty) ? ' (' + qtyf(x.qty) + ' ' + esc(x.unit || '') + ')' : ''}<div class="small muted">اتشرت ${dateAr(x.date)}${ok && x.paidDate ? ' — اتسددت ' + dateAr(x.paidDate) : ''}</div></span><b class="num">${money(x.cost, false)}</b></div>`;
+  const paidT = r2(paid.reduce((s, x) => s + n(x.cost), 0));
+  const review = (a.reports || []).filter(r => r.kind === 'purchases' && r.status === 'pending');
+  return `<div class="card" id="portal-purch"><h3>🛒 مستحقات المشتريات</h3>
+    <p class="small muted">حاجات اشتريناها للموقع لحسابك (خامات أو مستلزمات)، واتراجعت واتعتمدت من الشركة.</p>
+    ${due.length ? `<h4 style="margin:8px 0 4px;color:var(--red)">مطلوب سدادها</h4>${due.map(x => line(x, false)).join('')}` : ''}
+    ${paid.length ? `<h4 style="margin:12px 0 4px;color:var(--green, #1a7f37)">اتسددت</h4>${paid.map(x => line(x, true)).join('')}` : ''}
+    <div class="kpis" style="margin-top:10px">
+      <div class="kpi"><div class="l">إجمالي المشتريات</div><div class="v num">${money(r2(n(a.purchasesTotal) + paidT))}</div></div>
+      <div class="kpi"><div class="l">اتسدد منها</div><div class="v num good">${money(paidT)}</div></div>
+      <div class="kpi"><div class="l">المطلوب للمشتريات</div><div class="v num ${a.purchasesTotal > 0 ? 'bad' : 'good'}">${money(a.purchasesTotal)}</div></div></div>
+    ${review.length ? `<div class="alert a small" style="margin-top:8px">⏳ عندك ${review.length} دفعة للمشتريات بتتراجع من الشركة (${money(review.reduce((s, r) => s + n(r.amount), 0))})</div>` : ''}
+    ${a.purchasesTotal > 0 ? `<div style="margin-top:10px"><button class="btn" onclick="openClientPay('purchases')">✓ دفعت المشتريات — سجّل الدفع</button></div>` : ''}
+  </div>`;
+}
 function portalAccount(d) {
   const a = d.account; if (!a) return '';
   const s = d.pay || {}, rep = a.reports || [];
   window._portalD = d;
   return `<div class="card"><h3>💰 حسابك</h3>
     ${a.stagesDone.length ? `<h4 style="margin:4px 0 6px">الأعمال اللي اتنفذت</h4>${a.stagesDone.map(x => `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><span>${x.progress >= 100 ? '✅' : '🔨'} ${esc(x.name)}${x.progress < 100 ? ` <span class="small muted">(${qtyf(x.progress)}%)</span>` : ''}</span><b class="num">${money(x.earned, false)}</b></div>`).join('')}` : ''}
-    ${a.purchases.length ? `<h4 style="margin:12px 0 6px">مشتريات للموقع لحسابك</h4>${a.purchases.map(x => `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><span>${esc(x.item)}${n(x.qty) ? ' (' + qtyf(x.qty) + ' ' + esc(x.unit || '') + ')' : ''} <span class="small muted">${dateAr(x.date)}</span></span><b class="num">${money(x.cost, false)}</b></div>`).join('')}` : ''}
     <div class="kpis" style="margin-top:10px">
       <div class="kpi"><div class="l">قيمة اللي اتنفذ</div><div class="v num">${money(a.earned)}</div></div>
-      ${a.purchasesTotal ? `<div class="kpi"><div class="l">مشتريات لحسابك</div><div class="v num">${money(a.purchasesTotal)}</div></div>` : ''}
+      ${a.purchasesTotal ? `<div class="kpi" style="cursor:pointer" onclick="document.getElementById('portal-purch').scrollIntoView({behavior:'smooth'})"><div class="l">مشتريات لحسابك ↓</div><div class="v num">${money(a.purchasesTotal)}</div></div>` : ''}
       <div class="kpi"><div class="l">دفعت</div><div class="v num good">${money(a.paid)}</div></div>
       <div class="kpi"><div class="l">${a.due > 0 ? 'المطلوب سداده' : 'رصيدك'}</div><div class="v num ${a.due > 0 ? 'bad' : 'good'}">${money(Math.abs(a.due))}</div></div></div>
     ${s.instapay || s.wallet || s.bank ? `<div class="alert b" style="margin-top:10px"><b>طرق الدفع</b><br>${s.instapay ? `إنستاباي: ${/^https?:/.test(s.instapay) ? `<a href="${esc(s.instapay)}" target="_blank" rel="noopener">${esc(s.instapay)}</a>` : esc(s.instapay)}<br>` : ''}${s.wallet ? 'محفظة / رقم: <b class="num">' + esc(s.wallet) + '</b><br>' : ''}${s.bank ? 'حساب بنكي: ' + esc(s.bank) : ''}</div>` : ''}
@@ -4297,16 +4317,16 @@ function portalAccount(d) {
     ${rep.length ? `<div style="margin-top:10px">${rep.slice().reverse().map(x => `<div class="small" style="padding:4px 0">• ${dateAr(x.date)} — ${money(x.amount)} (${esc(x.method || '')}) — ${x.status === 'approved' ? '<span class="badge g">اتأكد</span>' : x.status === 'rejected' ? '<span class="badge r">مرفوض — كلم الشركة</span>' : '<span class="badge a">بيتراجع</span>'}</div>`).join('')}</div>` : ''}
   </div>`;
 }
-function openClientPay() {
+function openClientPay(kind) {
   const a = window._portalD.account;
   $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this)$('#modal-root').innerHTML=''"><div class="modal" style="max-width:480px"><div class="mh"><h3>تسجيل دفعة</h3><button class="link gray" onclick="$('#modal-root').innerHTML=''">✕</button></div>
     <div class="mb"><div class="form">
-      <label class="f full"><span>دفعت كام *</span><input id="cp-amt" type="number" inputmode="decimal" value="${a.due > 0 ? a.due : ''}"></label>
+      <label class="f full"><span>دفعت كام *</span><input id="cp-amt" type="number" inputmode="decimal" value="${kind === 'purchases' ? a.purchasesTotal : a.due > 0 ? a.due : ''}"></label>
       <label class="f"><span>دفعت إزاي</span><select id="cp-m">${opts(['إنستاباي', 'محفظة / فودافون كاش', 'تحويل بنكي', 'كاش'], 'إنستاباي')}</select></label>
       <label class="f"><span>التاريخ</span><input id="cp-d" type="date" value="${today()}"></label>
       <label class="f full"><span>الفلوس اتحولت / اتسلمت لمين</span><input id="cp-to" placeholder="مثلاً: حساب الشركة على إنستاباي / م. فلان"></label>
       <label class="f full"><span>اسمك (اللي دفع)</span><input id="cp-payer" value="${esc(window._portalD.project.client || '')}"></label>
-      ${a.purchasesTotal ? `<label class="f full"><span>الدفعة دي عن</span><select id="cp-k"><option value="stages">حساب الشغل (المراحل)</option><option value="purchases">المشتريات لحسابي (${money(a.purchasesTotal)})</option></select></label>` : ''}
+      ${a.purchasesTotal ? `<label class="f full"><span>الدفعة دي عن</span><select id="cp-k"><option value="stages">حساب الشغل (المراحل)</option><option value="purchases" ${kind === 'purchases' ? 'selected' : ''}>المشتريات لحسابي (${money(a.purchasesTotal)})</option></select></label>` : ''}
       <label class="f full"><span>صورة التحويل</span><input id="cp-ph" type="file" accept="image/*"></label>
       <label class="f full"><span>ملاحظة</span><input id="cp-n"></label>
       <div id="cp-err" class="full"></div>
@@ -4374,6 +4394,7 @@ async function clientPortal(token) {
       <div class="small" style="margin-top:10px;color:#ccc">${cur ? `المرحلة الحالية: <b style="color:#fff">${esc(cur.name)}</b> (${qtyf(cur.progress)}%)` : '✅ كل المراحل خلصت'} — خلص ${done} من ${d.stages.length} مرحلة${d.lastUpdate ? ' — آخر تحديث ' + dateAr(d.lastUpdate) : ''}</div>
     </div>
     ${portalAccount(d)}
+    ${portalPurchases(d)}
     <div class="card"><h3>مراحل التنفيذ</h3>
       ${d.stages.map(x => `<div style="padding:10px 0;border-bottom:1px solid var(--line)">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><b>${x.progress >= 100 ? '✅' : x.progress > 0 ? '🔨' : '⏳'} ${esc(x.name)}</b>${progBar(x.progress)}</div>
