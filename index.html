@@ -245,7 +245,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--line);background:#fafaf7}
  * ============================================================ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbxD6a8kvXkwiAVIIw-bLjjna5-B4mlFgqWgAepS9cwG8PRtumLAPG9iumpFIlqhjAo3/exec';                 // مثال: https://script.google.com/macros/s/AKfycb.../exec
 const COMPANY_NAME = 'مجموعة النخبة';
-const APP_VERSION = '3.2';          // رقم نسخة الموقع — بيزيد مع كل تحديث
+const APP_VERSION = '3.3';          // رقم نسخة الموقع — بيزيد مع كل تحديث
 const GITHUB_REPO = 'ELNOKBAGROUPS/Nokhba';   // المستودع اللي الموقع مرفوع عليه (للتحديث من جوه الموقع)
 const COMPANY_SUB = 'للمقاولات والتصميمات المعمارية والإنشائية';
 const COMPANY_EN = 'MK Construction Group';
@@ -456,6 +456,7 @@ async function loadAll() {
     if (ME && Array.isArray(ME.custody)) withBal(ME.custody);
     if (!ME.isOwner && ME.status !== 'approved') { showPending(); return; }
     SHEET_NAMES.forEach(s => DB[s] = (data && data[s]) || []);
+    if (ORDER_PENDING) applyStageOrder(ORDER_PENDING.ids);
     TOOL_ITEMS = (data && data.ToolItems) || [];
     if (!tabAllowed(CURRENT)) CURRENT = 'dashboard';
     setSync('آخر تحديث ' + new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }));
@@ -3875,26 +3876,62 @@ async function saveStageOrder(ids) {
     render();
   } catch (e) { toast(e.message, true); } finally { busy(false); }
 }
+/* تغيير الترتيب بيتطبق على الشاشة فوراً، والحفظ بيتم مرة واحدة بعد ٢٠ ثانية من آخر تحريك */
+const ORDER_DELAY = 20000;
+var ORDER_PENDING = null, ORDER_TIMER = null, ORDER_TICK = null, ORDER_AT = 0;
+function applyStageOrder(ids) { ids.forEach((id, i) => { const s = DB.Stages.find(x => x.id === id); if (s) s.order = i + 1; }); }
+function queueStageOrder(pid, ids) {
+  applyStageOrder(ids);
+  ORDER_PENDING = { pid, ids: ids.slice() };
+  ORDER_AT = Date.now() + ORDER_DELAY;
+  clearTimeout(ORDER_TIMER); ORDER_TIMER = setTimeout(flushStageOrder, ORDER_DELAY);
+  if (!ORDER_TICK) ORDER_TICK = setInterval(drawOrderBar, 1000);
+  drawOrderBar(); render();
+}
+function drawOrderBar() {
+  let bar = document.getElementById('order-bar');
+  if (!ORDER_PENDING) { if (bar) bar.remove(); clearInterval(ORDER_TICK); ORDER_TICK = null; return; }
+  if (!bar) { bar = document.createElement('div'); bar.id = 'order-bar'; bar.style.cssText = 'position:fixed;bottom:14px;left:50%;transform:translateX(-50%);z-index:9999;background:#111;color:#fff;border:1px solid #d4af5f;border-radius:12px;padding:8px 12px;display:flex;gap:10px;align-items:center;box-shadow:0 4px 16px #0005;font-size:14px;max-width:94vw'; document.body.appendChild(bar); }
+  const sec = Math.max(0, Math.ceil((ORDER_AT - Date.now()) / 1000));
+  bar.innerHTML = `<span>⏳ ترتيب المراحل هيتحفظ بعد <b style="color:#d4af5f">${sec}</b> ثانية</span><button class="btn sm" onclick="flushStageOrder()">احفظ دلوقتي</button>`;
+}
+async function flushStageOrder() {
+  if (!ORDER_PENDING) return;
+  const job = ORDER_PENDING; ORDER_PENDING = null; clearTimeout(ORDER_TIMER);
+  const bar = document.getElementById('order-bar'); if (bar) bar.innerHTML = '<span>جارِ حفظ الترتيب...</span>';
+  try {
+    await apiPost({ action: 'reorderStages', order: job.ids });
+    toast('اتحفظ ترتيب المراحل ✓');
+  } catch (e) {
+    toast('ماتحفظش الترتيب: ' + e.message + ' — هيحاول تاني', true);
+    if (!ORDER_PENDING) { ORDER_PENDING = job; ORDER_AT = Date.now() + ORDER_DELAY; ORDER_TIMER = setTimeout(flushStageOrder, ORDER_DELAY); }
+  }
+  drawOrderBar();
+}
+window.addEventListener('beforeunload', e => { if (ORDER_PENDING) { flushStageOrder(); e.preventDefault(); e.returnValue = ''; } });
 function moveStage(id, dir) {
   const s = DB.Stages.find(x => x.id === id); if (!s) return;
-  const ids = stagesOf(s.projectId).map(x => x.id), i = ids.indexOf(id), j = i + dir;
-  if (j < 0 || j >= ids.length) return;
+  const ids = (ORDER_PENDING && ORDER_PENDING.pid === s.projectId ? ORDER_PENDING.ids : stagesOf(s.projectId).map(x => x.id)).slice();
+  const i = ids.indexOf(id), j = i + dir;
+  if (i < 0 || j < 0 || j >= ids.length) return;
+  if (ORDER_PENDING && ORDER_PENDING.pid !== s.projectId) flushStageOrder();
   [ids[i], ids[j]] = [ids[j], ids[i]];
-  saveStageOrder(ids);
+  queueStageOrder(s.projectId, ids);
 }
 let REORDER = [];
+function reorderMoved(pid) { if (ORDER_PENDING && ORDER_PENDING.pid !== pid) flushStageOrder(); queueStageOrder(pid, REORDER); drawReorder(pid); }
 function openReorder(pid) {
   REORDER = stagesOf(pid).map(x => x.id);
   drawReorder(pid);
 }
 function drawReorder(pid) {
   $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this)$('#modal-root').innerHTML=''"><div class="modal" style="max-width:480px"><div class="mh"><h3>↕ ترتيب مراحل «${esc(projName(pid))}»</h3><button class="link gray" onclick="$('#modal-root').innerHTML=''">✕</button></div>
-    <div class="mb"><p class="small muted">حرّك كل مرحلة لفوق أو لتحت، وبعدين دوس حفظ.</p>
+    <div class="mb"><p class="small muted">حرّك المراحل براحتك — الترتيب بيتحفظ مرة واحدة لوحده بعد ٢٠ ثانية من آخر تحريك، أو دوس «حفظ دلوقتي».</p>
       ${REORDER.map((id, i) => `<div style="display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;margin-bottom:6px;background:#fff">
         <b style="min-width:26px;color:var(--pri-d)">${i + 1}.</b><span style="flex:1">${esc(stageName(id))}</span>
-        <button class="btn sec sm" ${i === 0 ? 'disabled' : ''} onclick="REORDER.splice(${i - 1},2,REORDER[${i}],REORDER[${i - 1}]);drawReorder('${pid}')">▲</button>
-        <button class="btn sec sm" ${i === REORDER.length - 1 ? 'disabled' : ''} onclick="REORDER.splice(${i},2,REORDER[${i + 1}],REORDER[${i}]);drawReorder('${pid}')">▼</button></div>`).join('')}
-      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px"><button class="btn sec" onclick="$('#modal-root').innerHTML=''">إلغاء</button><button class="btn" onclick="$('#modal-root').innerHTML='';saveStageOrder(REORDER.slice())">حفظ الترتيب</button></div>
+        <button class="btn sec sm" ${i === 0 ? 'disabled' : ''} onclick="REORDER.splice(${i - 1},2,REORDER[${i}],REORDER[${i - 1}]);reorderMoved('${pid}')">▲</button>
+        <button class="btn sec sm" ${i === REORDER.length - 1 ? 'disabled' : ''} onclick="REORDER.splice(${i},2,REORDER[${i + 1}],REORDER[${i}]);reorderMoved('${pid}')">▼</button></div>`).join('')}
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px"><button class="btn sec" onclick="$('#modal-root').innerHTML=''">إغلاق</button><button class="btn" onclick="$('#modal-root').innerHTML='';flushStageOrder()">حفظ دلوقتي</button></div>
     </div></div></div>`;
 }
 function deleteStage(id) {
