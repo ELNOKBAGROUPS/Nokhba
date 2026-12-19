@@ -245,7 +245,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--line);background:#fafaf7}
  * ============================================================ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbxD6a8kvXkwiAVIIw-bLjjna5-B4mlFgqWgAepS9cwG8PRtumLAPG9iumpFIlqhjAo3/exec';                 // مثال: https://script.google.com/macros/s/AKfycb.../exec
 const COMPANY_NAME = 'مجموعة النخبة';
-const APP_VERSION = '2.4';          // رقم نسخة الموقع — بيزيد مع كل تحديث
+const APP_VERSION = '2.5';          // رقم نسخة الموقع — بيزيد مع كل تحديث
 const GITHUB_REPO = 'ELNOKBAGROUPS/Nokhba';   // المستودع اللي الموقع مرفوع عليه (للتحديث من جوه الموقع)
 const COMPANY_SUB = 'للمقاولات والتصميمات المعمارية والإنشائية';
 const COMPANY_EN = 'MK Construction Group';
@@ -3780,6 +3780,18 @@ function autoLabel() {
 let _lblT;
 new MutationObserver(() => { clearTimeout(_lblT); _lblT = setTimeout(autoLabel, 0); }).observe(document.body, { childList: true, subtree: true });
 
+/** لو فيه نسخة أحدث من الموقع على السيرفر والمتصفح فاتح نسخة قديمة من الكاش — يحدّث الصفحة لوحده */
+(async function autoUpdate() {
+  if (!/^https?:/.test(location.protocol)) return;
+  try {
+    const html = await (await fetch(location.pathname + '?nc=' + Date.now(), { cache: 'no-store' })).text();
+    const live = (html.match(/const APP_VERSION = '([^']*)'/) || [])[1];
+    if (live && live !== APP_VERSION && sessionStorage.getItem('upd') !== live) {
+      sessionStorage.setItem('upd', live);
+      const u = new URL(location.href); u.searchParams.set('v', live); location.replace(u.toString());
+    }
+  } catch { /* مفيش نت — كمّل بالنسخة الحالية */ }
+})();
 const CLIENT_TOKEN = new URLSearchParams(location.search).get('c');
 if (CLIENT_TOKEN) clientPortal(CLIENT_TOKEN);
 else if (DEMO ? demoRole() : ID_TOKEN) loadAll(); else showLogin();
