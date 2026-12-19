@@ -245,7 +245,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--line);background:#fafaf7}
  * ============================================================ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbxD6a8kvXkwiAVIIw-bLjjna5-B4mlFgqWgAepS9cwG8PRtumLAPG9iumpFIlqhjAo3/exec';                 // مثال: https://script.google.com/macros/s/AKfycb.../exec
 const COMPANY_NAME = 'مجموعة النخبة';
-const APP_VERSION = '2.6';          // رقم نسخة الموقع — بيزيد مع كل تحديث
+const APP_VERSION = '2.7';          // رقم نسخة الموقع — بيزيد مع كل تحديث
 const GITHUB_REPO = 'ELNOKBAGROUPS/Nokhba';   // المستودع اللي الموقع مرفوع عليه (للتحديث من جوه الموقع)
 const COMPANY_SUB = 'للمقاولات والتصميمات المعمارية والإنشائية';
 const COMPANY_EN = 'MK Construction Group';
@@ -1102,7 +1102,7 @@ const SECTIONS = {
     sheet: 'ToolsAndWood', title: 'المخزن والعدة والأخشاب', add: 'تسجيل عملية',
     sub: 'كل عدة وخشب في مكانها: المخزن أو أي مشروع — شراء لأي مكان، نقل بين المواقع، صرف/هالك',
     fields: [
-      { k: 'operation', label: 'نوع العملية', type: 'select', options: Object.keys(TOOL_OPS), required: true },
+      { k: 'operation', label: 'نوع العملية', type: 'select', optionsFn: v => Object.keys(TOOL_OPS).filter(o => o !== MOVE_OP || v.operation === MOVE_OP), required: true },
       { k: 'category', label: 'المجموعة', type: 'select', options: Object.keys(TOOL_CATS), required: true, onchange: 'item' },
       { k: 'item', labelFn: v => v.category === EQUIP_CAT ? 'المعدة' : 'الصنف', label: 'الصنف', type: 'select', optionsFn: v => toolItemOpts(v.category), required: true, onchange: 'length', redraw: true },
       { k: 'itemOther', label: 'اكتب اسم الحاجة', required: true, show: v => v.item === OTHER, hint: 'هتتحفظ وتظهر في الاختيارات المرة الجاية' },
@@ -1140,16 +1140,54 @@ const SECTIONS = {
       { k: 'total', label: 'الإجمالي', money: true, total: true },
       { k: 'projectId', label: 'المكان', fmt: r => (r.operation === MOVE_OP ? `${esc(locName(r.fromLocation))} ← ` : '') + `<b>${esc(locName(r.projectId))}</b>` + stageTag(r) }
     ],
-    extraFilter: { k: 'operation', label: 'كل العمليات', options: Object.keys(TOOL_OPS) },
+    extraFilter: { k: 'operation', label: 'كل العمليات', options: Object.keys(TOOL_OPS).filter(o => o !== MOVE_OP) },
+    rowFilter: r => r.operation !== MOVE_OP,
     beforeSave: v => { if (v.item === OTHER) v.item = String(v.itemOther || '').trim(); delete v.itemOther; return v; },
     top: () => equipBlock() + stockBlock()
   }
 };
 
+/* ---------- نقل العدة بين المواقع (تاب لوحده) ---------- */
+SECTIONS.transfers = {
+  sheet: 'ToolsAndWood', title: 'نقل العدة بين المواقع', add: 'تسجيل نقلة',
+  sub: 'العدة كانت فين واتنقلت فين، مين العربية أو السواق اللي نقلها، وبكام — تكلفة النقل بتتحسب على المكان اللي العدة راحت له',
+  rowFilter: r => r.operation === MOVE_OP,
+  initValues: v => { v.operation = MOVE_OP; },
+  fields: [F.date(),
+    { k: 'category', label: 'المجموعة', type: 'select', options: Object.keys(TOOL_CATS), required: true, onchange: 'item' },
+    { k: 'item', labelFn: v => v.category === EQUIP_CAT ? 'المعدة' : 'الصنف', label: 'الصنف', type: 'select', optionsFn: v => toolItemOpts(v.category), required: true, onchange: 'length', redraw: true },
+    { k: 'itemOther', label: 'اكتب اسم الحاجة', required: true, show: v => v.item === OTHER, hint: 'هتتحفظ وتظهر في الاختيارات المرة الجاية' },
+    { k: 'length', label: 'المقاس (الطول)', type: 'select', optionsFn: v => WOOD_LENGTHS_BY_ITEM[v.item] || [], show: v => !!WOOD_LENGTHS_BY_ITEM[v.item], required: true },
+    { k: 'qty', label: 'الكمية / العدد', type: 'number', required: true, hintFn: v => v.item && v.item !== OTHER ? `الموجود في ${locName(v.fromLocation || '')}: ${qtyf(stockAt(v.item, v.length, v.fromLocation || '', FORM && FORM.recId))}` : '' },
+    { k: 'fromLocation', label: 'كانت فين (من)', type: 'location', section: 'النقلة', redraw: true },
+    { ...F.project(false, STORE), label: 'اتنقلت فين (إلى)' },
+    { k: 'supplier', label: 'العربية / السواق اللي نقلها', dl: 'sup', hint: 'اسم العربية أو صاحبها — لو مسجّل في الدليل بيظهر رقمه' },
+    { k: 'total', label: 'تكلفة النقل (النولون)', type: 'number', section: 'الحساب' },
+    F.paid('paid', 'المدفوع للعربية (وصله)'), F.paidFrom(), F.due(),
+    F.stage(),
+    F.notes()],
+  validate: v => {
+    if ((v.fromLocation || '') === (v.projectId || '')) return 'مكان «من» و«إلى» لازم يكونوا مختلفين';
+    const avail = stockAt(v.item, v.length, v.fromLocation || '', FORM.recId);
+    if (n(v.qty) > avail + 0.0001) return `الموجود من ${v.item}${v.length ? ' ' + v.length : ''} في ${locName(v.fromLocation)} = ${qtyf(avail)} بس`;
+    return '';
+  },
+  beforeSave: v => { v.operation = MOVE_OP; v.unitCost = 0; if (v.item === OTHER) v.item = String(v.itemOther || '').trim(); delete v.itemOther; return v; },
+  columns: [
+    { k: 'date', label: 'التاريخ', fmt: r => dateAr(r.date) },
+    { k: 'item', label: 'العدة', fmt: r => `<b>${esc(r.item)}</b>${r.length ? ` <span class="small muted">(${esc(r.length)})</span>` : ''} <span class="num">× ${qtyf(r.qty)}</span>` },
+    { k: 'fromLocation', label: 'من', fmt: r => esc(locName(r.fromLocation)) },
+    { k: 'projectId', label: 'إلى', fmt: r => `<b>${esc(locName(r.projectId))}</b>` + stageTag(r) },
+    { k: 'supplier', label: 'العربية / السواق', fmt: r => r.supplier ? contactLink(r.supplier) : '<span class="muted">—</span>' },
+    { k: 'total', label: 'تكلفة النقل', money: true, total: true },
+    { k: 'paid', label: 'الباقي للعربية', fmt: r => remainTag(r, 'ToolsAndWood') || (n(r.total) ? '<span class="small good">مدفوع</span>' : '') }
+  ]
+};
+
 const TABS = [
   ['dashboard', 'لوحة التحكم'], ['debts', 'المديونيات والتنبيهات'], ['projects', 'المشاريع والاتفاقات'], ['stages', 'مراحل التنفيذ'], ['reports', 'التقارير اليومية'], ['payments', 'الدفعات والعملاء'], ['collections', 'تحصيل من العملاء'],
   ['custody', 'العهدة'], ['purchases', 'مشتريات لحساب العميل'], ['materials', 'المون (استرشادي)'], ['mixes', 'خلطات المتر المكعب'], ['contacts', 'دليل الصنايعية والموردين'], ['labor', 'اليوميات والعمالة'],
-  ['concrete', 'الصبة'], ['daily', 'النثريات والإعاشة'], ['fixed', 'المصروفات الثابتة'], ['recurring', 'الالتزامات الشهرية'], ['tools', 'المخزن والعدة']
+  ['concrete', 'الصبة'], ['daily', 'النثريات والإعاشة'], ['fixed', 'المصروفات الثابتة'], ['recurring', 'الالتزامات الشهرية'], ['tools', 'المخزن والعدة'], ['transfers', 'نقل العدة']
 ];
 
 function contractDetail(r) {
@@ -1167,13 +1205,14 @@ function getF(id) { return FILTERS[id] ||= { projectId: '', from: '', to: '', q:
 
 function visibleTabs() {
   if (isOwner()) return [...TABS, ['requests', 'طلبات التعديل'], ['users', 'المستخدمين']];
-  return [['dashboard', 'الرئيسية'], ...TABS.filter(([id]) => ME && Object.keys(SHEET_SECTION).some(sh => SHEET_SECTION[sh] === id && canSheet(sh)))];
+  return [['dashboard', 'الرئيسية'], ...TABS.filter(([id]) => ME && Object.keys(SHEET_SECTION).some(sh => (SHEET_SECTION[sh] === id || (id === 'transfers' && sh === 'ToolsAndWood')) && canSheet(sh)))];
 }
 const tabAllowed = id => visibleTabs().some(([t]) => t === id);
 const TAB_GROUPS = [
   ['main', '🏠 الرئيسية', ['dashboard', 'debts']],
   ['proj', '🏗 المشاريع', ['projects', 'stages', 'reports', 'payments', 'collections', 'purchases']],
   ['exp', '👷 المصروفات', ['labor', 'concrete', 'daily', 'materials', 'mixes', 'tools']],
+  ['move', '🚚 نقل العدة', ['transfers']],
   ['dir', '📇 الدليل', ['contacts']],
   ['money', '💰 الفلوس', ['custody', 'fixed', 'recurring']],
   ['admin', '⚙ الإدارة', ['requests', 'users']]
@@ -1232,6 +1271,7 @@ function sectionRows(id) {
   if (!S.noProjectFilter && f.projectId) rows = rows.filter(r => f.projectId === '__general' ? !r.projectId : r.projectId === f.projectId);
   if (!S.noDateFilter) rows = rows.filter(r => inRange(r, f));
   if (S.extraFilter && f.extra) rows = rows.filter(r => r[S.extraFilter.k] === f.extra);
+  if (S.rowFilter) rows = rows.filter(S.rowFilter);
   if (f.q) { const q = f.q.trim(); rows = rows.filter(r => Object.values(r).some(v => String(v).includes(q))); }
   if (id === 'projects' && f.extra) rows = rows.filter(r => r.status === f.extra);
   if (id === 'projects') rows = rows.filter(r => f.archive ? isArchived(r) : !isArchived(r));
@@ -2025,7 +2065,8 @@ function recPayables(sheet, r) {
     add('carpPaid', r.carpentersCost, r.carpName || 'نجارين الصبة', 'نجار مسلح', d);
     add('steelPaid', r.steelFixersCost, r.steelName || 'حدادين الصبة', 'حداد مسلح', d);
   }
-  if (sheet === 'ToolsAndWood' && r.operation !== 'صرف / هالك') add('paid', r.total, r.supplier || 'مورد عدة', 'مورد عدة وأخشاب', `${r.operation}: ${r.item}${r.length ? ' ' + r.length : ''}`);
+  if (sheet === 'ToolsAndWood' && r.operation === MOVE_OP) add('paid', r.total, r.supplier || 'نقل عدة', 'نقل عدة', `نقل ${r.item} من ${locName(r.fromLocation)} إلى ${locName(r.projectId)}`);
+  else if (sheet === 'ToolsAndWood' && r.operation !== 'صرف / هالك') add('paid', r.total, r.supplier || 'مورد عدة', 'مورد عدة وأخشاب', `${r.operation}: ${r.item}${r.length ? ' ' + r.length : ''}`);
   if (sheet === 'ClientPurchases') add('paid', r.cost, r.supplier || 'مورد', 'مورد (لحساب العميل)', r.item);
   if (sheet === 'MaterialsGuide' && r.movement === 'وارد') add('paid', r.cost, r.supplier || 'مورد مون', 'مورد مون', `${r.material} ${qtyf(r.qty)} ${r.unit}`);
   return out;
