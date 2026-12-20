@@ -245,7 +245,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--line);background:#fafaf7}
  * ============================================================ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbxD6a8kvXkwiAVIIw-bLjjna5-B4mlFgqWgAepS9cwG8PRtumLAPG9iumpFIlqhjAo3/exec';                 // مثال: https://script.google.com/macros/s/AKfycb.../exec
 const COMPANY_NAME = 'مجموعة النخبة';
-const APP_VERSION = '3.8';          // رقم نسخة الموقع — بيزيد مع كل تحديث
+const APP_VERSION = '3.9';          // رقم نسخة الموقع — بيزيد مع كل تحديث
 const GITHUB_REPO = 'ELNOKBAGROUPS/Nokhba';   // المستودع اللي الموقع مرفوع عليه (للتحديث من جوه الموقع)
 const COMPANY_SUB = 'للمقاولات والتصميمات المعمارية والإنشائية';
 const COMPANY_EN = 'MK Construction Group';
@@ -474,6 +474,11 @@ async function saveRecord(sheet, data, id, quiet) {
   busy(true);
   try {
     const rec = await apiPost(id ? { action: 'update', sheet, id, data } : { action: 'add', sheet, data });
+    if (rec && rec.__report) {   // دفعة سجلها موظف: بتتبعت لصاحب الشركة يأكدها، وبتدخل عهدة الموظف مش الخزنة
+      (DB.PaymentReports = DB.PaymentReports || []).push(rec.__report);
+      if (!quiet) alert('اتبعتت لصاحب الشركة يأكدها ✓\nالفلوس دي هتدخل عهدتك بعد التأكيد — وبعدين سلّمها للخزنة أو للمدير.');
+      return rec.__report;
+    }
     if (id) DB[sheet] = DB[sheet].map(r => r.id === id ? rec : r); else DB[sheet].push(rec);
     if (!id && sheet === 'DailyReports') applyReportProgress(data);
     if (!quiet) toast('تم الحفظ');
@@ -2178,7 +2183,7 @@ function custodyLines(db, email) {
   (db.CollectionTasks || []).filter(t => t.status === 'confirmed' && same(t.assigneeEmail)).forEach(t =>
     L.push({ date: t.collectedDate, kind: 'تحصيل من العميل', desc: `${projName(t.projectId)}${t.reportNote ? ' — ' + t.reportNote : ''}`, inn: n(t.collectedAmount), out: 0 }));
   (db.PaymentReports || []).filter(r => r.source === 'staff' && r.status === 'approved' && same(r.collectedBy)).forEach(r =>
-    L.push({ date: r.date, kind: 'تحصيل من العميل', desc: `مستخلص رقم ${r.claimNo || ''}${r.payer ? ' — من ' + r.payer : ''}`, inn: n(r.amount), out: 0 }));
+    L.push({ date: r.date, kind: 'تحصيل من العميل', desc: `${r.claimNo ? 'مستخلص رقم ' + r.claimNo : 'دفعة من العميل'}${r.payer ? ' — من ' + r.payer : ''}${r.note ? ' — ' + r.note : ''}`, inn: n(r.amount), out: 0 }));
   (db.CustodyTransfers || []).filter(t => t.status === 'accepted' && (same(t.fromEmail) || same(t.toEmail))).forEach(t => { const o = same(t.fromEmail);
     L.push({ date: t.date, kind: o ? 'سلّم لزميل' : 'استلم من زميل', desc: `${o ? 'لـ ' + t.toName : 'من ' + t.fromName}${t.claimNo ? ' — مستخلص رقم ' + t.claimNo : ''}${t.note ? ' — ' + t.note : ''}`, inn: o ? 0 : n(t.amount), out: o ? n(t.amount) : 0 }); });
   (db.Rentals || []).filter(r => same(r.receivedBy) && n(r.received) > 0).forEach(r =>
@@ -3100,7 +3105,7 @@ function collectClaimCard() {
   return `<div class="card" style="border:2px solid #d4af5f"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
       <div><h3 style="margin:0">💵 تحصيل بمستخلص</h3><div class="small muted">استلمت فلوس من عميل في الموقع؟ اكتب رقم المستخلص وسجّل استلمت كام</div></div>
       <button class="btn" onclick="openCollectClaim()">💵 تحصيل بمستخلص</button></div>
-    ${mine.length ? `<div style="margin-top:8px">${mine.slice().sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 8).map(r => `<div class="small" style="padding:4px 0;border-bottom:1px solid var(--line)">مستخلص رقم ${esc(r.claimNo || '')} — ${dateAr(r.date)} — <b>${money(r.amount)}</b> ${r.status === 'approved' ? '<span class="badge g">اتأكد ودخل عهدتك</span>' : r.status === 'rejected' ? '<span class="badge r">مرفوض</span>' : '<span class="badge a">مستني تأكيد صاحب الشركة</span>'}</div>`).join('')}</div>` : ''}</div>`;
+    ${mine.length ? `<div style="margin-top:8px">${mine.slice().sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 8).map(r => `<div class="small" style="padding:4px 0;border-bottom:1px solid var(--line)">${r.claimNo ? 'مستخلص رقم ' + esc(r.claimNo) : 'دفعة ' + esc(projName(r.projectId))} — ${dateAr(r.date)} — <b>${money(r.amount)}</b> ${r.status === 'approved' ? '<span class="badge g">اتأكد ودخل عهدتك</span>' : r.status === 'rejected' ? '<span class="badge r">مرفوض</span>' : '<span class="badge a">مستني تأكيد صاحب الشركة</span>'}</div>`).join('')}</div>` : ''}</div>`;
 }
 function openCollectClaim(no) {
   $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this)$('#modal-root').innerHTML=''"><div class="modal" style="max-width:500px"><div class="mh"><h3>💵 تحصيل بمستخلص</h3><button class="link gray" onclick="$('#modal-root').innerHTML=''">✕</button></div>
@@ -3976,6 +3981,12 @@ function demoPost(b) {
     if (db.Users.some(u => u.email === b.data.username) || b.data.username === 'karim') throw new Error('اسم المستخدم ده موجود قبل كده');
     const out = { id: uuid(), email: b.data.username, name: b.data.name, role: b.data.role, status: 'approved', sections: b.data.sections.join(','), projects: b.data.projects.join(','), custodyTo: (b.data.custodyTo || []).join(','), createdAt: now };
     db.Users.push(out); lsSet('demoDB4', db); return out;
+  }
+  if (b.action === 'add' && b.sheet === 'ClientPayments' && !me.isOwner) {
+    if (!(n(b.data.amount) > 0)) throw new Error('اكتب المبلغ');
+    db.PaymentReports = db.PaymentReports || [];
+    const r = { id: uuid(), projectId: b.data.projectId, date: b.data.date || today(), amount: r2(n(b.data.amount)), purchasesAmount: 0, stagesAmount: r2(n(b.data.amount)), method: b.data.method || 'كاش', payer: '', toWhom: me.name, note: (b.data.type ? b.data.type + ' — ' : '') + (b.data.notes || ''), claimNo: '', claimId: '', source: 'staff', collectedBy: me.email, collectorName: me.name, status: 'pending', createdBy: me.email, createdAt: now, updatedAt: now };
+    db.PaymentReports.push(r); lsSet('demoDB4', db); return { __report: JSON.parse(JSON.stringify(r)) };
   }
   if (b.action === 'add') { out = { ...b.data, id: uuid(), createdBy: me.email, createdAt: now, updatedAt: now };
     if (b.sheet === 'DailyReports' && !out.reporterName) out.reporterName = me.name;
