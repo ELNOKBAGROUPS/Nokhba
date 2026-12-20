@@ -335,6 +335,36 @@ function toolItemOpts(cat) {
 /* مقاسات الخشب: الألواح من 2.7 لـ 6 م كل 30 سم — العروق 2.7 / 3 / 4 م */
 const BOARD_LENGTHS = Array.from({ length: 12 }, (_, i) => (2.7 + i * 0.3).toFixed(1).replace(/\.0$/, '') + 'م');
 const WOOD_LENGTHS_BY_ITEM = { 'ألواح خشب (تزانة)': BOARD_LENGTHS, 'خشب تزانة': BOARD_LENGTHS.concat(['3.5م']), 'عروق خشب': ['2.7م', '3م', '4م'] };
+/* ---------- شراء الخشب بالتكعيب: عدد كل مقاس + مقطع الخشبة + سعر المتر المكعب ---------- */
+/** المقطع الافتراضي (السمك × العرض بالسنتيمتر) — بيتغير من الفورم وبيتفتكر على الجهاز */
+const WOOD_SECTION_DEF = { 'ألواح خشب (تزانة)': [2.5, 12], 'خشب تزانة': [2.5, 12], 'عروق خشب': [7, 7] };
+const WOOD_CONDS = ['جديد', 'مستعمل (قديم)'];
+const woodLenM = l => n(String(l || '').replace(/[^\d.]/g, ''));
+/** المقطع الافتراضي للصنف لما يتغير الصنف */
+function woodEnsure(v) { if (!woodMulti(v) || v._woodItem === v.item) return; const [t, w] = woodSecOf(v.item); v.woodT = t; v.woodW = w; v.woodQty = {}; v._woodItem = v.item; }
+const woodMulti = v => !(FORM && FORM.recId) && v.operation === 'شراء جديد' && !!WOOD_LENGTHS_BY_ITEM[v.item];
+const woodSecOf = item => { try { const s = JSON.parse(localStorage.getItem('woodSec') || '{}')[item]; if (s) return s; } catch { /* تجاهل */ } return WOOD_SECTION_DEF[item] || [2.5, 12]; };
+const woodPieceM3 = (v, len) => n(v.woodT) / 100 * n(v.woodW) / 100 * woodLenM(len);
+/** صفوف المقاسات اللي مكتوب لها عدد: المقاس، العدد، التكعيب، الإجمالي */
+function woodRows(v) {
+  const q = v.woodQty || {};
+  return (WOOD_LENGTHS_BY_ITEM[v.item] || []).filter(l => n(q[l]) > 0).map(l => {
+    const m3 = Math.round(woodPieceM3(v, l) * n(q[l]) * 10000) / 10000;
+    return { len: l, qty: n(q[l]), m3, total: r2(m3 * n(v.m3Price)) };
+  });
+}
+const woodTotals = v => { const R = woodRows(v); return { qty: sum(R, 'qty'), m3: Math.round(sum(R, 'm3') * 10000) / 10000, total: r2(sum(R, 'total')) }; };
+function woodSet(len, val) {
+  const q = FORM.values.woodQty || (FORM.values.woodQty = {}); q[len] = val;
+  woodRefresh();
+}
+function woodRefresh() {
+  const v = FORM.values;
+  (WOOD_LENGTHS_BY_ITEM[v.item] || []).forEach(l => { const el = document.querySelector(`[data-wm3="${l}"]`); if (el) { const m3 = woodPieceM3(v, l) * n((v.woodQty || {})[l]); el.textContent = m3 ? qtyf(Math.round(m3 * 10000) / 10000) + ' م³' + (n(v.m3Price) ? ' = ' + money(r2(m3 * n(v.m3Price)), false) : '') : '—'; } });
+  const t = woodTotals(v), el = document.getElementById('wood-sum');
+  if (el) el.innerHTML = `العدد: <b>${qtyf(t.qty)}</b> — التكعيب: <b>${qtyf(t.m3)} م³</b> — الإجمالي: <b>${money(t.total)}</b>`;
+  SECTIONS[FORM.id].fields.filter(fd => fd.calc).forEach(fd => { const inp = document.querySelector(`[data-calc="${fd.k}"]`); const c = fd.calc(v); if (inp && c !== null && c !== undefined) inp.value = money(c); });
+}
 const STORE = 'المخزن';
 const locName = id => id ? projName(id) : STORE;
 const STAGE_STATUS = ['لم تبدأ', 'جارية', 'منتهية'];
@@ -1144,19 +1174,45 @@ const SECTIONS = {
       { k: 'category', label: 'المجموعة', type: 'select', options: Object.keys(TOOL_CATS), required: true, onchange: 'item' },
       { k: 'item', labelFn: v => v.category === EQUIP_CAT ? 'المعدة' : 'الصنف', label: 'الصنف', type: 'select', optionsFn: v => toolItemOpts(v.category), required: true, onchange: 'length', redraw: true },
       { k: 'itemOther', label: 'اكتب اسم الحاجة', required: true, show: v => v.item === OTHER, hint: 'هتتحفظ وتظهر في الاختيارات المرة الجاية' },
-      { k: 'length', label: 'المقاس (الطول)', type: 'select', optionsFn: v => WOOD_LENGTHS_BY_ITEM[v.item] || [], show: v => !!WOOD_LENGTHS_BY_ITEM[v.item], required: true },
-      { k: 'qty', labelFn: v => v.operation === 'بنزين / سولار' ? 'الكمية (لتر)' : 'الكمية / العدد', label: 'الكمية / العدد', type: 'number', required: true },
+      { k: 'woodCond', label: 'حالة الخشب', type: 'select', options: WOOD_CONDS, required: true, show: woodMulti, section: 'الخشب بالتكعيب' },
+      { k: 'm3Price', label: 'سعر المتر المكعب', type: 'number', required: true, show: woodMulti },
+      { k: 'woodT', label: 'سمك الخشبة (سم)', type: 'number', required: true, show: woodMulti, hint: 'المقطع بيتفتكر للمرة الجاية' },
+      { k: 'woodW', label: 'عرض الخشبة (سم)', type: 'number', required: true, show: woodMulti },
+      { k: 'woodQty', label: 'عدد كل مقاس', type: 'woodsizes', full: true, show: woodMulti },
+      { k: 'length', label: 'المقاس (الطول)', type: 'select', optionsFn: v => WOOD_LENGTHS_BY_ITEM[v.item] || [], show: v => !!WOOD_LENGTHS_BY_ITEM[v.item] && !woodMulti(v), required: true },
+      { k: 'qty', labelFn: v => v.operation === 'بنزين / سولار' ? 'الكمية (لتر)' : 'الكمية / العدد', label: 'الكمية / العدد', type: 'number', required: true, show: v => !woodMulti(v) },
       { k: 'meter', label: 'قراءة العداد / ساعات التشغيل', type: 'number', show: v => v.category === EQUIP_CAT && EQUIP_OPS.includes(v.operation), hint: 'اختياري — بيساعد تعرف ميعاد تغيير الزيت الجاي' },
       { k: 'fromLocation', label: 'من (المكان الحالي)', type: 'location', show: v => v.operation === MOVE_OP, section: 'النقل' },
       { ...F.project(false, STORE), labelFn: v => v.operation === MOVE_OP ? 'إلى' : v.operation === 'شراء جديد' ? 'هتروح فين (المخزن أو مشروع)' : 'المكان (المخزن أو المشروع)' },
-      { k: 'unitCost', label: 'سعر الوحدة', type: 'number', show: v => !NO_COST_OPS.includes(v.operation) },
-      { k: 'total', label: 'الإجمالي', type: 'number', calc: v => NO_COST_OPS.includes(v.operation) ? 0 : r2(n(v.qty) * n(v.unitCost)) },
+      { k: 'unitCost', label: 'سعر الوحدة', type: 'number', show: v => !NO_COST_OPS.includes(v.operation) && !woodMulti(v) },
+      { k: 'total', label: 'الإجمالي', type: 'number', calc: v => NO_COST_OPS.includes(v.operation) ? 0 : woodMulti(v) ? woodTotals(v).total : r2(n(v.qty) * n(v.unitCost)) },
       { k: 'supplier', label: 'المورد / الورشة', show: v => !NO_COST_OPS.includes(v.operation) },
       F.paid('paid', 'المدفوع (وصله)', v => !NO_COST_OPS.includes(v.operation)), F.paidFrom(v => !NO_COST_OPS.includes(v.operation)), F.due(v => !NO_COST_OPS.includes(v.operation)),
       F.date(),
       F.stage(),
       F.notes()],
+    // شراء خشب بالتكعيب: سجل لكل مقاس (عشان رصيد المخزن بالمقاس) — والتكعيب وسعر المتر في الملاحظات
+    split: v => {
+      if (!woodMulti(v)) return null;
+      try { const all = JSON.parse(localStorage.getItem('woodSec') || '{}'); all[v.item] = [n(v.woodT), n(v.woodW)]; localStorage.setItem('woodSec', JSON.stringify(all)); } catch { /* تجاهل */ }
+      const rows = woodRows(v), T = woodTotals(v);
+      const base = { ...v }; ['woodCond', 'm3Price', 'woodT', 'woodW', 'woodQty'].forEach(k => delete base[k]);
+      const paidAll = blank(v.paid) ? null : n(v.paid);
+      let paidLeft = paidAll;
+      return rows.map((w, i) => {
+        const r = { ...base, length: w.len, qty: w.qty, unitCost: r2(w.total / w.qty), total: w.total };
+        if (paidAll !== null) { const share = i === rows.length - 1 ? r2(paidLeft) : r2(T.total ? paidAll * w.total / T.total : 0); r.paid = share; paidLeft = r2(paidLeft - share); }
+        r.notes = `خشب ${v.woodCond} — تكعيب ${qtyf(w.m3)} م³ — سعر المتر ${qtyf(n(v.m3Price))} — مقطع ${qtyf(n(v.woodT))}×${qtyf(n(v.woodW))} سم` + (v.notes ? ' — ' + v.notes : '');
+        return r;
+      });
+    },
     validate: v => {
+      if (woodMulti(v)) {
+        if (!woodRows(v).length) return 'اكتب عدد مقاس واحد على الأقل';
+        if (!(n(v.m3Price) > 0)) return 'اكتب سعر المتر المكعب';
+        if (!(n(v.woodT) > 0 && n(v.woodW) > 0)) return 'اكتب سمك وعرض الخشبة';
+        return '';
+      }
       if (v.operation === MOVE_OP) {
         if ((v.fromLocation || '') === (v.projectId || '')) return 'مكان النقل «من» و«إلى» لازم يكونوا مختلفين';
         const avail = stockAt(v.item, v.length, v.fromLocation || '', FORM.recId);
@@ -1173,7 +1229,7 @@ const SECTIONS = {
       { k: 'operation', label: 'العملية', fmt: r => `<span class="badge ${TOOL_OPS[r.operation] > 0 ? 'g' : TOOL_OPS[r.operation] < 0 ? 'r' : 'b'}">${esc(r.operation)}</span>` },
       { k: 'item', label: 'الصنف', fmt: r => esc(r.item) + (r.length ? ` <span class="small muted">(${esc(r.length)})</span>` : '') },
       { k: 'category', label: 'المجموعة', cls: 'small muted' },
-      { k: 'qty', label: 'الكمية', fmt: r => qtyf(r.qty), cls: 'num' },
+      { k: 'qty', label: 'الكمية', fmt: r => qtyf(r.qty) + ((m => m ? `<div class="small muted">${m[1]} م³</div>` : '')(String(r.notes || '').match(/تكعيب ([\d.,]+) م³/))), cls: 'num' },
       { k: 'unitCost', label: 'سعر الوحدة', money: true },
       { k: 'total', label: 'الإجمالي', money: true, total: true },
       { k: 'projectId', label: 'المكان', fmt: r => (r.operation === MOVE_OP ? `${esc(locName(r.fromLocation))} ← ` : '') + `<b>${esc(locName(r.projectId))}</b>` + stageTag(r) }
@@ -1609,6 +1665,17 @@ function fieldHTML(fd, v) {
       input = `<select onchange="formSet('stageId',this.value)">${opts(Object.fromEntries(stagesOf(v.projectId).map(s => [s.id, `${n(s.order)}. ${s.name}`])), val, stagesOf(v.projectId).length ? 'بدون مرحلة' : 'لا توجد مراحل لهذا المشروع — أضفها من قسم المراحل')}</select>`; break;
     case 'project':
       input = `<select onchange="formSet('projectId',this.value,true)">${projOpts(val, fd.blank ?? 'اختر المشروع')}</select>`; break;
+    case 'woodsizes': {
+      const q = val || {};
+      input = `<div class="ppl"><div class="ppl-row ppl-h" style="grid-template-columns:90px 110px 1fr"><span>المقاس</span><span>العدد</span><span>التكعيب والسعر</span></div>
+        ${(WOOD_LENGTHS_BY_ITEM[v.item] || []).map(l => `<div class="ppl-row" style="grid-template-columns:90px 110px 1fr;align-items:center"><b>${esc(l)}</b>
+          <input type="number" min="0" step="1" inputmode="numeric" placeholder="0" value="${esc(q[l] ?? '')}" oninput="woodSet('${l}',this.value)">
+          <span class="small muted" data-wm3="${l}">—</span></div>`).join('')}
+        <div class="small" id="wood-sum" style="margin-top:6px"></div>
+        <div class="small muted" style="margin-top:4px">التكعيب = العدد × الطول × السمك × العرض. وكل مقاس بيتسجل لوحده في المخزن.</div></div>`;
+      setTimeout(woodRefresh, 0);
+      break;
+    }
     case 'people': {
       const list = Array.isArray(val) ? val : [];
       input = `<div class="ppl">${list.length ? `<div class="ppl-row ppl-h"><span>الاسم</span><span>اليومية</span><span>وصله</span><span></span></div>` : ''}
@@ -1646,6 +1713,7 @@ function drawForm() {
   if (!FORM) { $('#modal-root').innerHTML = ''; return; }
   if ($('#req-reason')) FORM.reason = $('#req-reason').value;
   const S = SECTIONS[FORM.id], v = FORM.values;
+  woodEnsure(v);
   const fields = S.fields.filter(fd => !fd.show || fd.show(v));
   $('#modal-root').innerHTML = `
     <div class="modal-bg" onmousedown="if(event.target===this)closeForm()">
@@ -1677,6 +1745,7 @@ function formSet(k, val, structural) {
   // عند تغيير المشروع: المرحلة لازم تكون من مراحل نفس المشروع
   if (k === 'projectId' && 'stageId' in FORM.values && !stagesOf(val).some(s => s.id === FORM.values.stageId)) FORM.values.stageId = '';
   if ((structural || fd?.type === 'stage') && (fd?.redraw || fd?.type === 'select' || fd?.type === 'project' || fd?.type === 'location' || fd?.type === 'stage')) { drawForm(); return; }
+  if (['woodT', 'woodW', 'm3Price'].includes(k) && document.getElementById('wood-sum')) { woodRefresh(); return; }
   // تحديث الحقول المحسوبة بدون فقد التركيز
   S.fields.filter(x => x.calc).forEach(x => {
     const el = document.querySelector(`[data-calc="${x.k}"]`);
