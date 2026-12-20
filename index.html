@@ -245,7 +245,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--line);background:#fafaf7}
  * ============================================================ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbxD6a8kvXkwiAVIIw-bLjjna5-B4mlFgqWgAepS9cwG8PRtumLAPG9iumpFIlqhjAo3/exec';                 // مثال: https://script.google.com/macros/s/AKfycb.../exec
 const COMPANY_NAME = 'مجموعة النخبة';
-const APP_VERSION = '3.6';          // رقم نسخة الموقع — بيزيد مع كل تحديث
+const APP_VERSION = '3.7';          // رقم نسخة الموقع — بيزيد مع كل تحديث
 const GITHUB_REPO = 'ELNOKBAGROUPS/Nokhba';   // المستودع اللي الموقع مرفوع عليه (للتحديث من جوه الموقع)
 const COMPANY_SUB = 'للمقاولات والتصميمات المعمارية والإنشائية';
 const COMPANY_EN = 'MK Construction Group';
@@ -599,18 +599,20 @@ const crewText = (r, prefix, costKey) => {
 /** فلترة بالتاريخ */
 const inRange = (r, f) => (!f.from || (r.date || '') >= f.from) && (!f.to || (r.date || '') <= f.to);
 
+/** الباقي على العميل من بند مشتريات: التمن − اللي اتدفع منه (العميل ممكن يدفع جزء من بند) */
+const purchDue = r => r.status === 'collected' ? 0 : r2(Math.max(0, n(r.cost) - Math.min(n(r.cost), n(r.collectedAmount))));
 /** ملخص مالي لمشروع (مع فلتر تاريخ اختياري) */
 function projectSummary(pid, f = {}) {
   const p = DB.Projects.find(x => x.id === pid) || {};
   const by = s => DB[s].filter(r => r.projectId === pid && inRange(r, f));
   const payments = by('ClientPayments');
   const purchases = by('ClientPurchases');
-  const pending = purchases.filter(r => r.status !== 'collected' && r.approval !== 'pending');   // مشتريات المهندس بتتحسب على العميل بعد موافقتك
+  const pending = purchases.filter(r => r.status !== 'collected' && r.approval !== 'pending' && purchDue(r) > 0);   // مشتريات المهندس بتتحسب على العميل بعد موافقتك
   const labor = by('Labor'), concrete = by('Concrete'), daily = by('DailyExpenses'), fixed = by('FixedExpenses'), tools = by('ToolsAndWood');
   const baseAgreed = n(p.agreedAmount), extra = n(p.extraAmount);
   const agreed = r2(baseAgreed + extra);   // المتفق عليه = العقد الأصلي + الإضافات
   const paid = sum(payments, 'amount');
-  const pendingPurchases = sum(pending, 'cost');
+  const pendingPurchases = r2(pending.reduce((a, r) => a + purchDue(r), 0));   // الباقي من كل بند (لو اتدفع جزء منه)
   const costs = {
     labor: sum(labor, 'total'), concrete: sum(concrete, 'total'), daily: sum(daily, 'amount'),
     fixed: sum(fixed, 'amount'), tools: sum(tools, 'total')
@@ -1270,9 +1272,9 @@ SECTIONS.payreports = {
   fields: [],
   columns: [
     { k: 'date', label: 'التاريخ', fmt: r => dateAr(r.date) },
-    { k: 'projectId', label: 'المشروع', fmt: r => `<b>${esc(projName(r.projectId))}</b><div class="small muted">${r.kind === 'purchases' ? 'سداد مشتريات' : 'دفعة على المراحل'}</div>` },
+    { k: 'projectId', label: 'المشروع', fmt: r => { const sp = repSplit(r); return `<b>${esc(projName(r.projectId))}</b><div class="small muted">${r.claimNo ? 'مستخلص رقم ' + esc(r.claimNo) + '<br>' : ''}${sp.purchases ? 'مشتريات ' + money(sp.purchases, false) : ''}${sp.purchases && sp.stages ? ' + ' : ''}${sp.stages ? 'شغل ' + money(sp.stages, false) : ''}</div>`; } },
     { k: 'amount', label: 'المبلغ', money: true },
-    { k: 'method', label: 'الطريقة', fmt: r => `${esc(r.method || '')}<div class="small muted">${r.payer ? 'من: ' + esc(r.payer) : ''}${r.toWhom ? '<br>لـ: ' + esc(r.toWhom) : ''}</div>${r.note ? `<div class="small">${esc(r.note)}</div>` : ''}` },
+    { k: 'method', label: 'الطريقة', fmt: r => `${esc(r.method || '')}${r.source === 'staff' ? `<div class="badge b">حصّلها ${esc(r.collectorName || '')}</div>` : r.source === 'owner' ? '<div class="badge">سجّلتها إنت</div>' : ''}<div class="small muted">${r.payer ? 'من: ' + esc(r.payer) : ''}${r.toWhom ? '<br>لـ: ' + esc(r.toWhom) : ''}</div>${r.note ? `<div class="small">${esc(r.note)}</div>` : ''}` },
     { k: 'photo', label: 'صورة التحويل', fmt: r => r.photo ? photosHTML(r.photo, 160) : '<span class="muted small">مفيش</span>' },
     { k: 'status', label: 'الحالة', fmt: r => r.status === 'approved' ? '<span class="badge g">اتسجلت</span>' : r.status === 'rejected' ? '<span class="badge r">مرفوض</span>' : '<span class="badge a">مستني مراجعتك</span>' }
   ],
@@ -1283,13 +1285,14 @@ SECTIONS.payreports = {
 
 const CLAIM_KIND = { stage: 'انتهاء مرحلة', purchases: 'مشتريات', due: 'بالمستحق' };
 const claimPaid = c => r2((DB.PaymentReports || []).filter(r => r.claimId === c.id && r.status === 'approved').reduce((a, r) => a + n(r.amount), 0));
-const claimBadge = c => c.status === 'paid' ? `<span class="badge g">اتدفع${c.paidAt ? ' ' + dateAr(String(c.paidAt).slice(0, 10)) : ''}</span>` : c.status === 'replaced' ? '<span class="badge">اتحط مكانه مستخلص أحدث</span>'
+const claimBadge = c => c.status === 'paid' ? `<span class="badge g">اتدفع${c.paidAt ? ' ' + dateAr(String(c.paidAt).slice(0, 10)) : ''}</span>` : c.status === 'replaced' ? `<span class="badge">اتحط مكانه مستخلص أحدث${c.replacedBy ? ' (رقم ' + esc(c.replacedBy) + ')' : ''}</span>`
   : c.status === 'cancelled' ? '<span class="badge r">ملغي</span>' : `<span class="badge a">مستني الدفع</span>${claimPaid(c) ? `<div class="small muted">اتدفع منه ${money(claimPaid(c))}</div>` : ''}`;
 SECTIONS.claims = {
   sheet: 'Claims', title: 'المستخلصات على رابط العميل', add: '',
   sub: 'المستخلصات اللي اتبعتت على صفحة العميل — بيشوفها ويدفع منها ويرفع صورة التحويل. تبعت مستخلص جديد من: مطالبة المرحلة، أو مستخلص المشتريات، أو «📤 مستخلص للعميل» في المشاريع',
   fields: [],
   columns: [
+    { k: 'no', label: 'الرقم', fmt: r => `<b style="font-size:16px">${esc(r.no || '')}</b>` },
     { k: 'date', label: 'التاريخ', fmt: r => dateAr(r.date) },
     { k: 'projectId', label: 'المشروع', fmt: r => `<b>${esc(projName(r.projectId))}</b><div class="small muted">${esc(r.title || '')}</div>` },
     { k: 'kind', label: 'النوع', fmt: r => esc(CLAIM_KIND[r.kind] || '') },
@@ -1297,6 +1300,7 @@ SECTIONS.claims = {
     { k: 'status', label: 'الحالة', fmt: r => claimBadge(r) }
   ],
   noAdd: true,
+  top: () => collectClaimCard(),
   extraActions: r => `<button class="link" onclick="viewClaim('${r.id}')">👁 عرض</button>${r.status === 'open' ? `<button class="link red" onclick="cancelClaim('${r.id}')">إلغاء</button>` : ''}`,
   sort: (a, b) => (a.status === 'open' ? 0 : 1) - (b.status === 'open' ? 0 : 1) || String(b.createdAt).localeCompare(String(a.createdAt))
 };
@@ -1306,7 +1310,7 @@ function claimRowsHTML(rows) {
 const parseRows = x => { if (Array.isArray(x)) return x; try { return JSON.parse(x || '[]'); } catch { return []; } };
 function viewClaim(id) {
   const c = (DB.Claims || []).find(x => x.id === id); if (!c) return;
-  $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this)$('#modal-root').innerHTML=''"><div class="modal" style="max-width:500px"><div class="mh"><h3>📄 ${esc(c.title)}</h3><button class="link gray" onclick="$('#modal-root').innerHTML=''">✕</button></div>
+  $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this)$('#modal-root').innerHTML=''"><div class="modal" style="max-width:500px"><div class="mh"><h3>📄 مستخلص رقم ${esc(c.no || '')} — ${esc(c.title)}</h3><button class="link gray" onclick="$('#modal-root').innerHTML=''">✕</button></div>
     <div class="mb"><div class="small muted">${esc(projName(c.projectId))} — ${dateAr(c.date)}</div>${claimRowsHTML(parseRows(c.rows))}
       <div class="res" style="margin-top:10px"><div class="l">المطلوب</div><div class="v num">${money(c.amount)}</div></div>
       ${c.note ? `<p class="small">${esc(c.note)}</p>` : ''}<div style="margin-top:8px">${claimBadge(c)}</div></div></div></div>`;
@@ -2012,6 +2016,7 @@ function homeView() {
     <div class="card"><h3>سجّل جديد</h3>
       <div class="quick">${ME.sections.map(sh => `<button class="btn" onclick="go('${SHEET_SECTION[sh]}');openForm('${SHEET_SECTION[sh]}')">+ ${SHEET_LABEL[sh]}</button>`).join('') || '<span class="muted">لسه ما اتحددلكش أقسام</span>'}</div></div>
     ${myCollectionsCard()}
+    ${collectClaimCard()}
     ${ME.custody ? `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">عهدتي</h3><span><button class="btn sm" onclick="openForm('custody')">💵 سلّمت فلوس لخزنة الشركة</button>${ME.custody.length > 8 ? ' <button class="link" onclick="openMyStatement()">الكشف كامل ←</button>' : ''}</span></div>
       ${DB.Custodies.filter(c => c.holderEmail === ME.email && custPending(c)).map(c => `<div class="alert a small" style="margin-top:8px">${dateAr(c.date)} — سلّمت ${money(c.amount)} لـ ${esc(c.source || 'خزنة الشركة')} — مستني موافقة صاحب الشركة</div>`).join('')}
       <div style="margin-top:10px">${statementHTML(ME.custody, 8)}</div></div>` : ''}
@@ -2158,6 +2163,8 @@ function custodyLines(db, email) {
   });
   (db.CollectionTasks || []).filter(t => t.status === 'confirmed' && same(t.assigneeEmail)).forEach(t =>
     L.push({ date: t.collectedDate, kind: 'تحصيل من العميل', desc: `${projName(t.projectId)}${t.reportNote ? ' — ' + t.reportNote : ''}`, inn: n(t.collectedAmount), out: 0 }));
+  (db.PaymentReports || []).filter(r => r.source === 'staff' && r.status === 'approved' && same(r.collectedBy)).forEach(r =>
+    L.push({ date: r.date, kind: 'تحصيل من العميل', desc: `مستخلص رقم ${r.claimNo || ''}${r.payer ? ' — من ' + r.payer : ''}`, inn: n(r.amount), out: 0 }));
   (db.Rentals || []).filter(r => same(r.receivedBy) && n(r.received) > 0).forEach(r =>
     L.push({ date: r.date, kind: 'إيجار عدة', desc: `${r.item} — ${r.renter || ''}`, inn: n(r.received), out: 0 }));
   db.ClientPurchases.filter(r => r.status === 'collected' && same(r.collectedBy)).forEach(r =>
@@ -2870,15 +2877,15 @@ function dueClaims() {
   return activeProjects().map(p => ({ p, c: certificateData(p.id) }))
     .filter(x => !x.c.noPrices && x.c.due > 0.5 && (!x.p.lastClaimAt || (new Date() - new Date(x.p.lastClaimAt)) / 864e5 > 7));
 }
-const approvedUnpaidPurchases = pid => DB.ClientPurchases.filter(r => r.projectId === pid && r.status !== 'collected' && r.approval !== 'pending').sort((a, b) => String(a.date).localeCompare(String(b.date)));
+const approvedUnpaidPurchases = pid => DB.ClientPurchases.filter(r => r.projectId === pid && r.status !== 'collected' && r.approval !== 'pending' && purchDue(r) > 0).sort((a, b) => String(a.date).localeCompare(String(b.date)));
 async function approvePurchase(id) {
   try { const rec = await apiPost({ action: 'approvePurchase', id }); DB.ClientPurchases = DB.ClientPurchases.map(r => r.id === id ? { ...r, ...rec } : r); toast('اتوافق عليها'); openPurchaseClaim(rec.projectId || DB.ClientPurchases.find(r => r.id === id).projectId); }
   catch (e) { alert(e.message); }
 }
 function purchaseClaimText(pid) {
-  const p = DB.Projects.find(x => x.id === pid) || {}, L = approvedUnpaidPurchases(pid), tot = r2(sum(L, 'cost'));
+  const p = DB.Projects.find(x => x.id === pid) || {}, L = approvedUnpaidPurchases(pid), tot = r2(L.reduce((a, r) => a + purchDue(r), 0));
   let t = `*${COMPANY_NAME}*\nالسيد / ${p.client || 'العميل'} المحترم\nمشروع: ${p.name}\n\n🧾 *مستخلص مشتريات لحسابكم*\nاشترينا للموقع لحسابكم الحاجات دي:\n`;
-  L.forEach((r, i) => { t += `${i + 1}- ${r.item}${n(r.qty) ? ' (' + qtyf(r.qty) + ' ' + (r.unit || '') + ')' : ''} — ${money(r.cost)} — ${dateAr(r.date)}${r.invoiceNo ? ' — فاتورة ' + r.invoiceNo : ''}\n`; });
+  L.forEach((r, i) => { t += `${i + 1}- ${r.item}${n(r.qty) ? ' (' + qtyf(r.qty) + ' ' + (r.unit || '') + ')' : ''} — ${money(purchDue(r))}${purchDue(r) < n(r.cost) ? ' (باقي من ' + money(r.cost) + ')' : ''} — ${dateAr(r.date)}${r.invoiceNo ? ' — فاتورة ' + r.invoiceNo : ''}\n`; });
   t += `\n*الإجمالي المطلوب: ${money(tot)}*\n` + payLines(p);
   return t + `\nوشكراً لثقتكم.\n${APPROVER_NAME}`;
 }
@@ -2887,14 +2894,14 @@ function stageClaimSpec(stageId) {
   const c = claimInfo(stageId), rows = [{ l: `قيمة مرحلة «${c.st.name}» المتفق عليها`, a: c.a.price }];
   if (c.a.got) rows.push({ l: '(−) المدفوع من المرحلة', a: -c.a.got });
   if (c.prevDue > 0) rows.push({ l: '(+) متأخرات مراحل سابقة', a: c.prevDue });
-  return { projectId: c.p.id, kind: 'stage', title: `مستخلص انتهاء مرحلة «${c.st.name}»`, rows, amount: c.due, photos: c.photos.slice(0, 12),
+  return { projectId: c.p.id, kind: 'stage', title: `مستخلص انتهاء مرحلة «${c.st.name}»`, rows, amount: c.due, purchasesPart: 0, photos: c.photos.slice(0, 12),
     note: c.nxt ? `المرحلة الجاية: ${c.nxt.name}${n(c.nxt.price) ? ' — قيمتها ' + money(c.nxt.price) : ''}` : '' };
 }
 function purchaseClaimSpec(pid) {
   const L = approvedUnpaidPurchases(pid);
   return { projectId: pid, kind: 'purchases', title: 'مستخلص مشتريات لحسابك',
-    rows: L.map(r => ({ l: `${r.item}${n(r.qty) ? ' (' + qtyf(r.qty) + ' ' + (r.unit || '') + ')' : ''}`, s: dateAr(r.date) + (r.invoiceNo ? ' — فاتورة ' + r.invoiceNo : ''), a: n(r.cost) })),
-    amount: r2(sum(L, 'cost')), note: 'حاجات اشتريناها للموقع لحسابك واتراجعت واتعتمدت من الشركة.' };
+    rows: L.map(r => ({ l: `${r.item}${n(r.qty) ? ' (' + qtyf(r.qty) + ' ' + (r.unit || '') + ')' : ''}`, s: dateAr(r.date) + (r.invoiceNo ? ' — فاتورة ' + r.invoiceNo : '') + (purchDue(r) < n(r.cost) ? ` — الباقي من ${money(r.cost)}` : ''), a: purchDue(r) })),
+    amount: r2(L.reduce((a, r) => a + purchDue(r), 0)), purchasesPart: r2(L.reduce((a, r) => a + purchDue(r), 0)), note: 'حاجات اشتريناها للموقع لحسابك واتراجعت واتعتمدت من الشركة.' };
 }
 function dueClaimSpec(pid) {
   const c = certificateData(pid);
@@ -2902,7 +2909,7 @@ function dueClaimSpec(pid) {
   rows.push({ l: 'قيمة الأعمال المنفذة', a: c.earned, b: true });
   if (c.pend) rows.push({ l: '(+) مشتريات للموقع لحسابك', a: c.pend });
   rows.push({ l: '(−) إجمالي اللي اتدفع لحد النهارده', a: -c.paid });
-  return { projectId: pid, kind: 'due', title: `مستخلص بالمستحق حتى ${dateAr(today())}`, rows, amount: c.due,
+  return { projectId: pid, kind: 'due', title: `مستخلص بالمستحق حتى ${dateAr(today())}`, rows, amount: c.due, purchasesPart: r2(Math.min(c.pend, Math.max(0, c.due))),
     note: `المستخلص ده = قيمة اللي اتنفذ فعلاً${c.pend ? ' + المشتريات' : ''} − اللي اتدفع.` };
 }
 async function sendClaimToPortal(spec, after) {
@@ -2916,10 +2923,10 @@ async function sendClaimToPortal(spec, after) {
     DB.Claims.push(res.claim);
     busy(false);
     if (after) { try { await after(); } catch (e) { /* مش مشكلة */ } }
-    const P = DB.Projects.find(x => x.id === spec.projectId);
-    const msg = `*${COMPANY_NAME}*\nالسيد / ${P.client || 'العميل'} المحترم\n\n📄 اتبعتلك *${spec.title}*\nمشروع: ${P.name}\nالمطلوب: *${money(spec.amount)}*\n\nتقدر تشوف تفاصيله وتدفع وترفع صورة التحويل من هنا:\n${portalURL(P)}\n${pinLine(P)}\nوشكراً لثقتكم.\n${APPROVER_NAME}`;
+    const P = DB.Projects.find(x => x.id === spec.projectId), no = res.claim.no;
+    const msg = `*${COMPANY_NAME}*\nالسيد / ${P.client || 'العميل'} المحترم\n\n📄 اتبعتلك *مستخلص رقم ${no}* — ${spec.title}\nمشروع: ${P.name}\nالمطلوب: *${money(spec.amount)}*\n\nتقدر تشوف تفاصيله وتدفع وترفع صورة التحويل من هنا:\n${portalURL(P)}\n${pinLine(P)}\nوشكراً لثقتكم.\n${APPROVER_NAME}`;
     $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this){$('#modal-root').innerHTML='';render()}"><div class="modal" style="max-width:480px"><div class="mh"><h3>✅ المستخلص اتبعت على رابط العميل</h3><button class="link gray" onclick="$('#modal-root').innerHTML='';render()">✕</button></div>
-      <div class="mb"><p>العميل هيلاقي «${esc(spec.title)}» بمبلغ <b>${money(spec.amount)}</b> أول حاجة في صفحته، ويقدر يدفع منه ويرفع صورة التحويل. ${(res.replaced || []).length ? '<br><span class="small muted">المستخلص القديم اللي ماتدفعش اتشال واتحط الجديد مكانه.</span>' : ''}</p>
+      <div class="mb"><div class="res" style="margin-bottom:8px"><div class="l">رقم المستخلص</div><div class="v num">${no}</div></div><p>العميل هيلاقي «${esc(spec.title)}» بمبلغ <b>${money(spec.amount)}</b> أول حاجة في صفحته، ويقدر يدفع منه ويرفع صورة التحويل. ولو حد من الشركة حصّل منه في الموقع، يكتب رقم المستخلص من «💵 تحصيل بمستخلص». ${(res.replaced || []).length ? '<br><span class="small muted">المستخلص القديم اللي ماتدفعش اتشال واتحط الجديد مكانه.</span>' : ''}</p>
         <label class="f full"><span>بلّغه على واتساب (اختياري)</span><textarea id="cs-t" rows="9">${esc(msg)}</textarea></label>
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px"><button class="btn sec" onclick="$('#modal-root').innerHTML='';render()">تمام</button><button class="btn" onclick="waOpen($('#cs-t').value,'${esc(P.clientPhone || '')}')">💬 بلّغه على واتساب</button></div></div></div></div>`;
   } catch (e) { busy(false); alert(e.message); }
@@ -2952,8 +2959,8 @@ function printPurchaseClaim(pid) {
   printHTML(`${repHeader('مستخلص مشتريات لحساب العميل', p)}
     <p>السيد / <b>${esc(p.client || '')}</b> المحترم، نرفق لسيادتكم بيان المشتريات التي تم شراؤها للموقع لحسابكم:</p>
     <table><thead><tr><th>م</th><th>التاريخ</th><th>البيان</th><th>الكمية</th><th>رقم الفاتورة</th><th class="num">المبلغ</th></tr></thead><tbody>
-      ${L.map((r, i) => `<tr><td>${i + 1}</td><td>${dateAr(r.date)}</td><td>${esc(r.item)}</td><td>${n(r.qty) ? qtyf(r.qty) + ' ' + esc(r.unit || '') : ''}</td><td>${esc(r.invoiceNo || '')}</td><td class="num">${money(r.cost, false)}</td></tr>`).join('')}
-    </tbody><tfoot><tr><td colspan="5">الإجمالي المطلوب</td><td class="num">${money(sum(L, 'cost'), false)}</td></tr></tfoot></table>
+      ${L.map((r, i) => `<tr><td>${i + 1}</td><td>${dateAr(r.date)}</td><td>${esc(r.item)}</td><td>${n(r.qty) ? qtyf(r.qty) + ' ' + esc(r.unit || '') : ''}</td><td>${esc(r.invoiceNo || '')}</td><td class="num">${money(purchDue(r), false)}${purchDue(r) < n(r.cost) ? `<div class="small">باقي من ${money(r.cost, false)}</div>` : ''}</td></tr>`).join('')}
+    </tbody><tfoot><tr><td colspan="5">الإجمالي المطلوب</td><td class="num">${money(L.reduce((a, r) => a + purchDue(r), 0), false)}</td></tr></tfoot></table>
     ${s.instapay || s.wallet || s.bank ? `<h3>طرق الدفع</h3><p>${s.instapay ? 'إنستاباي: ' + esc(s.instapay) + '<br>' : ''}${s.wallet ? 'محفظة / رقم: ' + esc(s.wallet) + '<br>' : ''}${s.bank ? 'حساب بنكي: ' + esc(s.bank) : ''}</p>` : ''}
     <div class="sign"><div>توقيع العميل بالاستلام</div><div>التاريخ</div></div>`);
 }
@@ -2984,12 +2991,11 @@ function openReviewPayment(id) {
     <div class="mb"><div class="form">
       <div class="full res"><div class="l">${dateAr(r.date)} — ${esc(r.method || '')}${r.payer ? ' — من ' + esc(r.payer) : ''}${r.toWhom ? ' — لـ ' + esc(r.toWhom) : ''}</div><div class="v num">${money(r.amount)}</div></div>
       ${r.note ? `<div class="full small">${esc(r.note)}</div>` : ''}
-      ${r.claimId ? `<div class="full alert b small">📄 دفعة عن: ${esc(((DB.Claims || []).find(c => c.id === r.claimId) || {}).title || 'مستخلص')}</div>` : ''}
+      ${r.claimId ? `<div class="full alert b small">📄 دفعة عن مستخلص رقم ${esc(r.claimNo || '')} — ${esc(((DB.Claims || []).find(c => c.id === r.claimId) || {}).title || '')}</div>` : ''}
+      ${r.source === 'staff' ? `<div class="full alert a small">💵 حصّلها <b>${esc(r.collectorName || holderName(r.collectedBy))}</b> في الموقع — الموافقة بتدخّل المبلغ في عهدته</div>` : ''}
       <div class="full">${r.photo ? photosHTML(r.photo, 600) : '<div class="alert a">مفيش صورة تحويل</div>'}</div>
-      <label class="f full"><span>الفلوس دي تتسجل على</span><select id="rv-kind">
-        <option value="stages" ${r.kind !== 'purchases' ? 'selected' : ''}>دفعة على المراحل (في «الدفعات»)</option>
-        <option value="purchases" ${r.kind === 'purchases' ? 'selected' : ''} ${L.length ? '' : 'disabled'}>سداد المشتريات لحسابه (${L.length} بند — ${money(sum(L, 'cost'))})</option></select>
-        <em>سداد المشتريات بيقفل المشتريات بالترتيب، ولو فضل فلوس بتتسجل دفعة</em></label>
+      <div class="full small muted">قسّم المبلغ (${money(r.amount)}) بين المشتريات والشغل — جزء المشتريات بيتسدد من أقدم بند، ولو بند اتدفع جزء منه بيفضل الباقي عليه:</div>
+      ${splitFields('rv', r2(L.reduce((a, x) => a + purchDue(x), 0)), r2(Math.max(0, certificateData(r.projectId).due - r2(L.reduce((a, x) => a + purchDue(x), 0)))), repSplit(r).purchases, repSplit(r).stages)}
       <div class="full" style="display:flex;justify-content:flex-end;gap:8px">
         <button class="btn sec" onclick="reviewPayment('${id}','rejected')">✕ رفض</button>
         <button class="btn" onclick="reviewPayment('${id}','approved')">✓ الفلوس وصلت — سجّلها</button></div>
@@ -2998,13 +3004,66 @@ function openReviewPayment(id) {
 async function reviewPayment(id, decision) {
   if (decision === 'rejected' && !confirm('ترفض الإشعار ده؟')) return;
   try {
-    const res = await apiPost({ action: 'reviewPayment', id, decision, kind: $('#rv-kind') ? $('#rv-kind').value : 'stages' });
-    DB.PaymentReports = DB.PaymentReports.map(r => r.id === id ? { ...r, ...res.report } : r);
-    if (res.payment) DB.ClientPayments.push(res.payment);
-    (res.purchases || []).forEach(u => { DB.ClientPurchases = DB.ClientPurchases.map(r => r.id === u.id ? u : r); });
-    if (res.claim) DB.Claims = (DB.Claims || []).map(c => c.id === res.claim.id ? res.claim : c);
+    const sp = $('#rv-pu') ? splitVals('rv') : null, r0 = DB.PaymentReports.find(x => x.id === id);
+    if (decision === 'approved' && sp && Math.abs(sp.total - n(r0.amount)) > 0.01) { alert(`مجموع المشتريات + الشغل لازم يساوي ${money(r0.amount)}`); return; }
+    const res = await apiPost({ action: 'reviewPayment', id, decision, ...(sp ? { purchasesAmount: sp.purchases, stagesAmount: sp.stages } : {}) });
+    applyPaymentResult(res);
     $('#modal-root').innerHTML = ''; toast(decision === 'approved' ? 'اتسجلت الفلوس في حساب العميل' : 'اترفض الإشعار'); render();
   } catch (e) { alert(e.message); }
+}
+const repSplit = r => { const pu = n(r.purchasesAmount), st = n(r.stagesAmount); return pu || st ? { purchases: pu, stages: st } : r.kind === 'purchases' ? { purchases: n(r.amount), stages: 0 } : { purchases: 0, stages: n(r.amount) }; };
+function applyPaymentResult(res) {
+  if (res.report) { const i = DB.PaymentReports.findIndex(r => r.id === res.report.id); if (i >= 0) DB.PaymentReports[i] = { ...DB.PaymentReports[i], ...res.report }; else DB.PaymentReports.push(res.report); }
+  if (res.payment) DB.ClientPayments.push(res.payment);
+  (res.purchases || []).forEach(u => { DB.ClientPurchases = DB.ClientPurchases.map(r => r.id === u.id ? u : r); });
+  if (res.claim) DB.Claims = (DB.Claims || []).map(c => c.id === res.claim.id ? res.claim : c);
+}
+/* ---------- تحصيل بمستخلص: أي حد في الشركة يكتب رقم المستخلص ويسجّل اللي استلمه من العميل ---------- */
+function collectClaimCard() {
+  const mine = isOwner() ? [] : (DB.PaymentReports || []).filter(r => r.source === 'staff');
+  return `<div class="card" style="border:2px solid #d4af5f"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <div><h3 style="margin:0">💵 تحصيل بمستخلص</h3><div class="small muted">استلمت فلوس من عميل في الموقع؟ اكتب رقم المستخلص وسجّل استلمت كام</div></div>
+      <button class="btn" onclick="openCollectClaim()">💵 تحصيل بمستخلص</button></div>
+    ${mine.length ? `<div style="margin-top:8px">${mine.slice().sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 8).map(r => `<div class="small" style="padding:4px 0;border-bottom:1px solid var(--line)">مستخلص رقم ${esc(r.claimNo || '')} — ${dateAr(r.date)} — <b>${money(r.amount)}</b> ${r.status === 'approved' ? '<span class="badge g">اتأكد ودخل عهدتك</span>' : r.status === 'rejected' ? '<span class="badge r">مرفوض</span>' : '<span class="badge a">مستني تأكيد صاحب الشركة</span>'}</div>`).join('')}</div>` : ''}</div>`;
+}
+function openCollectClaim(no) {
+  $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this)$('#modal-root').innerHTML=''"><div class="modal" style="max-width:500px"><div class="mh"><h3>💵 تحصيل بمستخلص</h3><button class="link gray" onclick="$('#modal-root').innerHTML=''">✕</button></div>
+    <div class="mb"><div style="display:flex;gap:8px"><input id="cc-no" inputmode="numeric" placeholder="رقم المستخلص" value="${esc(no || '')}" style="flex:1;font-size:20px;text-align:center" onkeydown="if(event.key==='Enter')lookupClaim()"><button class="btn" onclick="lookupClaim()">بحث</button></div>
+      <div id="cc-body" style="margin-top:10px"></div></div></div></div>`;
+  if (no) lookupClaim(); else setTimeout(() => $('#cc-no') && $('#cc-no').focus(), 50);
+}
+async function lookupClaim() {
+  const no = ($('#cc-no').value || '').trim().replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+  if (!no) return;
+  $('#cc-body').innerHTML = '<div class="muted">جارِ البحث...</div>';
+  try {
+    const c = await apiPost({ action: 'claimLookup', no });
+    window._ccClaim = c;
+    const closed = c.status !== 'open';
+    $('#cc-body').innerHTML = `<div class="res"><div class="l">مستخلص رقم ${esc(c.no)} — ${esc(c.projectName)}${c.client ? ' — ' + esc(c.client) : ''}</div><div class="v num">${money(c.rest)}</div></div>
+      <div class="small muted" style="margin:4px 0">${esc(c.title)} — اتبعت ${dateAr(c.date)} — قيمته ${money(c.amount)}${c.paid ? ' — اتدفع منه ' + money(c.paid) : ''}${c.pending ? ' — وفيه ' + money(c.pending) + ' مستنية تأكيد' : ''}</div>
+      ${closed ? `<div class="alert ${c.status === 'paid' ? 'g' : 'a'}">${c.status === 'paid' ? '✅ المستخلص ده اتدفع خلاص' : 'المستخلص ده اتلغى أو اتحط مكانه مستخلص أحدث' + (c.replacedBy ? ` — <button class="link" onclick="openCollectClaim('${esc(c.replacedBy)}')">افتح رقم ${esc(c.replacedBy)}</button>` : '')}</div>` : `
+      <div class="form" style="margin-top:8px">${splitFields('cc', c.restPurchases, c.restStages, c.restPurchases, c.restStages)}
+        <label class="f"><span>استلمتها إزاي</span><select id="cc-m">${opts(PAYMENT_METHODS, 'كاش')}</select></label>
+        <label class="f"><span>التاريخ</span><input id="cc-d" type="date" value="${today()}"></label>
+        <label class="f full"><span>استلمتها من مين</span><input id="cc-payer" value="${esc(c.client || '')}"></label>
+        <label class="f full"><span>ملاحظة</span><input id="cc-n"></label>
+        <div id="cc-err" class="full"></div>
+        <p class="full small muted">${isOwner() ? 'هتتسجل في حساب العميل على طول.' : 'هتتبعت لصاحب الشركة يأكدها، وبعد التأكيد المبلغ بيدخل عهدتك — وبعدين سلّمه للخزنة.'} العميل ممكن يدفع جزء من المشتريات أو جزء من الشغل — اكتب كل جزء في خانته.</p>
+        <div class="full" style="display:flex;justify-content:flex-end;gap:8px"><button class="btn sec" onclick="$('#modal-root').innerHTML=''">إلغاء</button><button class="btn" id="cc-go" onclick="submitCollectClaim()">✓ استلمت الفلوس</button></div></div>`}`;
+  } catch (e) { $('#cc-body').innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+async function submitCollectClaim() {
+  const c = window._ccClaim, sp = splitVals('cc');
+  if (!(sp.total > 0)) { $('#cc-err').innerHTML = '<div class="err">اكتب المبلغ اللي استلمته</div>'; return; }
+  if (sp.total > c.rest + 0.5 && !confirm(`المبلغ (${money(sp.total)}) أكتر من المطلوب في المستخلص (${money(c.rest)}). تكمّل؟`)) return;
+  $('#cc-go').disabled = true;
+  try {
+    const res = await apiPost({ action: 'collectClaim', no: c.no, purchasesAmount: sp.purchases, stagesAmount: sp.stages, method: $('#cc-m').value, date: $('#cc-d').value, payer: $('#cc-payer').value, note: $('#cc-n').value });
+    DB.PaymentReports = DB.PaymentReports || [];
+    applyPaymentResult(res);
+    $('#modal-root').innerHTML = ''; toast(isOwner() ? 'اتسجلت في حساب العميل ✓' : 'اتبعتت لصاحب الشركة يأكدها ✓'); render();
+  } catch (e) { $('#cc-err').innerHTML = `<div class="err">${esc(e.message)}</div>`; $('#cc-go').disabled = false; }
 }
 async function savePaySettings() {
   try {
@@ -3532,6 +3591,7 @@ function demoGetAll() {
   me.custody = custodyLines(db, me.email);
   data.EditRequests = db.EditRequests.filter(q => q.createdBy === me.email);
   data.Custodies = db.Custodies.filter(c => c.holderEmail === me.email || c.createdBy === me.email);
+  data.PaymentReports = (db.PaymentReports || []).filter(r => r.source === 'staff' && r.collectedBy === me.email);
   data.CollectionTasks = db.CollectionTasks.filter(t => t.assigneeEmail === me.email).map(t => { const p = db.Projects.find(x => x.id === t.projectId) || {}; return { ...t, clientName: p.client || '', clientPhone: p.clientPhone || '' }; });
   return { me, data: JSON.parse(JSON.stringify(data)) };
 }
@@ -3658,6 +3718,15 @@ function downloadBackup() {
   toast('تم تنزيل النسخة الاحتياطية');
 }
 
+function demoSplit(b) { let pu = r2(Math.max(0, n(b.purchasesAmount))), st = r2(Math.max(0, n(b.stagesAmount))); if (!pu && !st && n(b.amount) > 0) { if (b.kind === 'purchases') pu = r2(n(b.amount)); else st = r2(n(b.amount)); } return { purchases: pu, stages: st, total: r2(pu + st) }; }
+function demoClaimInfo(c, reports) {
+  const R = reports.filter(r => r.claimId === c.id), s = (st, k) => r2(R.filter(r => r.status === st).reduce((a, r) => a + demoSplit(r)[k], 0));
+  const amount = n(c.amount), pp = n(c.purchasesPart), sp = c.stagesPart === undefined || c.stagesPart === '' ? amount - pp : n(c.stagesPart);
+  const paidP = s('approved', 'purchases'), paidS = s('approved', 'stages');
+  const o = { id: c.id, no: c.no, date: c.date, kind: c.kind, title: c.title, rows: parseRows(c.rows), amount, purchasesPart: pp, stagesPart: sp, note: c.note || '', photos: String(c.photos || '').split('|').filter(String), status: c.status, paidAt: c.paidAt || '', replacedBy: c.replacedBy || '',
+    paidPurchases: paidP, paidStages: paidS, paid: r2(paidP + paidS), pending: r2(s('pending', 'purchases') + s('pending', 'stages')), restPurchases: Math.max(0, r2(pp - paidP)), restStages: Math.max(0, r2(sp - paidS)) };
+  o.rest = r2(o.restPurchases + o.restStages); return o;
+}
 function demoClientView(token, pin) {
   const db = demoDB();
   const p = db.Projects.find(x => x.clientToken && x.clientToken === token);
@@ -3669,13 +3738,13 @@ function demoClientView(token, pin) {
   const w = x => key ? n(x[key]) : 1, tw = st.reduce((a, x) => a + w(x), 0);
   const last = (db.DailyReports || []).filter(r => r.projectId === p.id).map(r => r.date).sort().pop() || '';
   const paidSum = db.ClientPayments.filter(r => r.projectId === p.id).reduce((a, r) => a + n(r.amount), 0);
-  const purch = db.ClientPurchases.filter(r => r.projectId === p.id && r.status !== 'collected' && r.approval !== 'pending').map(r => ({ date: r.date, item: r.item, qty: r.qty, unit: r.unit, cost: n(r.cost) }));
+  const purch = db.ClientPurchases.filter(r => r.projectId === p.id && r.status !== 'collected' && r.approval !== 'pending' && purchDue(r) > 0).map(r => ({ date: r.date, item: r.item, qty: r.qty, unit: r.unit, cost: purchDue(r), full: n(r.cost), got: n(r.cost) - purchDue(r) }));
   const purchPaid = db.ClientPurchases.filter(r => r.projectId === p.id && r.status === 'collected' && r.approval !== 'pending').map(r => ({ date: r.date, item: r.item, qty: r.qty, unit: r.unit, cost: n(r.cost), paidDate: r.collectedDate || '' }));
   const done = st.filter(s => n(s.price) && stageProg(s) > 0).map(s => ({ name: s.name, price: n(s.price), progress: stageProg(s), earned: r2(n(s.price) * stageProg(s) / 100) }));
   const earned = r2(sum(done, 'earned')), pend = r2(sum(purch, 'cost'));
-  const reps = (db.PaymentReports || []).filter(r => r.projectId === p.id), sumS = (id, st) => reps.filter(r => r.claimId === id && r.status === st).reduce((a, r) => a + n(r.amount), 0);
+  const reps = (db.PaymentReports || []).filter(r => r.projectId === p.id);
   const claims = (db.Claims || []).filter(c => c.projectId === p.id && (c.status === 'open' || c.status === 'paid')).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
-    .map(c => ({ id: c.id, date: c.date, kind: c.kind, title: c.title, rows: parseRows(c.rows), amount: n(c.amount), note: c.note || '', photos: String(c.photos || '').split('|').filter(String), status: c.status, paidAt: c.paidAt || '', paid: sumS(c.id, 'approved'), pending: sumS(c.id, 'pending') }));
+    .map(c => demoClaimInfo(c, reps));
   return { claims, account: { earned, paid: paidSum, purchases: purch, purchasesTotal: pend, purchasesPaid: purchPaid, due: r2(earned + pend - paidSum), stagesDone: done,
       reports: (db.PaymentReports || []).filter(r => r.projectId === p.id).map(r => ({ date: r.date, amount: n(r.amount), method: r.method, status: r.status, kind: r.kind || 'stages' })) },
     pay: lsGet('demoPay', {}),
@@ -3690,7 +3759,8 @@ function demoClientPay(b) {
   db.PaymentReports = db.PaymentReports || [];
   const now = new Date().toISOString();
   const C = b.claimId && (db.Claims || []).find(c => c.id === b.claimId && c.projectId === p.id);
-  db.PaymentReports.push({ id: uuid(), projectId: p.id, date: b.date, amount: n(b.amount), method: b.method, payer: b.payer, toWhom: b.toWhom, note: b.note, photo: b.photo || '', kind: C ? (C.kind === 'purchases' ? 'purchases' : 'stages') : b.kind, claimId: C ? C.id : '', status: 'pending', createdAt: now, updatedAt: now });
+  const spl = demoSplit(b);
+  db.PaymentReports.push({ id: uuid(), projectId: p.id, date: b.date, amount: spl.total, purchasesAmount: spl.purchases, stagesAmount: spl.stages, claimNo: C ? C.no : '', source: 'client', method: b.method, payer: b.payer, toWhom: b.toWhom, note: b.note, photo: b.photo || '', kind: C ? (C.kind === 'purchases' ? 'purchases' : 'stages') : b.kind, claimId: C ? C.id : '', status: 'pending', createdAt: now, updatedAt: now });
   lsSet('demoDB4', db);
 }
 function demoPost(b) {
@@ -3714,9 +3784,26 @@ function demoPost(b) {
   if (b.action === 'sendClaim') {
     if (!me.isOwner) throw new Error('الإجراء ده لصاحب الشركة بس');
     db.Claims = db.Claims || []; const replaced = [];
-    db.Claims.forEach(c => { if (c.projectId === b.projectId && c.status === 'open' && (b.kind === 'due' || c.kind === b.kind || c.kind === 'due')) { c.status = 'replaced'; replaced.push(JSON.parse(JSON.stringify(c))); } });
-    const claim = { id: uuid(), projectId: b.projectId, date: today(), kind: b.kind, title: b.title, rows: JSON.stringify(b.rows || []), amount: r2(n(b.amount)), photos: (b.photos || []).join('|'), note: b.note || '', status: 'open', paidAt: '', createdBy: me.email, createdAt: now, updatedAt: now };
+    const no = db.Claims.reduce((m, c) => Math.max(m, n(c.no)), 0) + 1, amt = r2(n(b.amount)), pp = Math.min(amt, r2(Math.max(0, n(b.purchasesPart))));
+    db.Claims.forEach(c => { if (c.projectId === b.projectId && c.status === 'open' && (b.kind === 'due' || c.kind === b.kind || c.kind === 'due')) { c.status = 'replaced'; c.replacedBy = no; replaced.push(JSON.parse(JSON.stringify(c))); } });
+    const claim = { id: uuid(), no, purchasesPart: pp, stagesPart: r2(amt - pp), projectId: b.projectId, date: today(), kind: b.kind, title: b.title, rows: JSON.stringify(b.rows || []), amount: r2(n(b.amount)), photos: (b.photos || []).join('|'), note: b.note || '', status: 'open', paidAt: '', createdBy: me.email, createdAt: now, updatedAt: now };
     db.Claims.push(claim); lsSet('demoDB4', db); return JSON.parse(JSON.stringify({ claim, replaced }));
+  }
+  if (b.action === 'claimLookup') {
+    const c = (db.Claims || []).find(x => String(x.no) === String(b.no).trim()); if (!c) throw new Error('مفيش مستخلص بالرقم ده');
+    const p = db.Projects.find(x => x.id === c.projectId) || {};
+    return { ...demoClaimInfo(c, db.PaymentReports || []), projectName: p.name, client: p.client, clientPhone: p.clientPhone };
+  }
+  if (b.action === 'collectClaim') {
+    const c = (db.Claims || []).find(x => String(x.no) === String(b.no).trim()); if (!c) throw new Error('مفيش مستخلص بالرقم ده');
+    if (c.status !== 'open') throw new Error('المستخلص ده مش مفتوح');
+    const sp = demoSplit(b); if (!(sp.total > 0)) throw new Error('اكتب المبلغ اللي استلمته');
+    db.PaymentReports = db.PaymentReports || [];
+    const rec = { id: uuid(), projectId: c.projectId, date: b.date || today(), amount: sp.total, purchasesAmount: sp.purchases, stagesAmount: sp.stages, method: b.method || 'كاش', payer: b.payer, toWhom: me.name, note: b.note || '', photo: '', claimId: c.id, claimNo: c.no,
+      source: me.isOwner ? 'owner' : 'staff', collectedBy: me.isOwner ? '' : me.email, collectorName: me.name, status: 'pending', createdBy: me.email, createdAt: now, updatedAt: now };
+    db.PaymentReports.push(rec); lsSet('demoDB4', db);
+    if (me.isOwner) return demoPost({ action: 'reviewPayment', id: rec.id, decision: 'approved', purchasesAmount: sp.purchases, stagesAmount: sp.stages });
+    return { report: JSON.parse(JSON.stringify(rec)) };
   }
   if (b.action === 'approvePurchase' || b.action === 'reviewPayment' || b.action === 'setPaySettings') {
     if (!me.isOwner) throw new Error('الإجراء ده لصاحب الشركة بس');
@@ -3725,12 +3812,17 @@ function demoPost(b) {
     db.PaymentReports = db.PaymentReports || [];
     const r = db.PaymentReports.find(x => x.id === b.id); if (!r || r.status !== 'pending') throw new Error('الإشعار ده اتراجع قبل كده');
     if (b.decision === 'rejected') { Object.assign(r, { status: 'rejected', reviewedAt: now }); lsSet('demoDB4', db); return { report: r }; }
-    let left = n(r.amount); const closed = [];
-    if (b.kind === 'purchases') db.ClientPurchases.filter(x => x.projectId === r.projectId && x.status !== 'collected' && x.approval !== 'pending').sort((x, y) => String(x.date).localeCompare(String(y.date)))
-      .forEach(x => { if (n(x.cost) > 0 && left + 0.001 >= n(x.cost)) { left = r2(left - n(x.cost)); Object.assign(x, { status: 'collected', collectedDate: r.date, collectedAmount: n(x.cost), collectedFrom: r.payer || 'العميل', collectedBy: '' }); closed.push(JSON.parse(JSON.stringify(x))); } });
+    const sp = b.purchasesAmount !== undefined || b.stagesAmount !== undefined ? demoSplit(b) : demoSplit(r);
+    if (Math.abs(sp.total - n(r.amount)) > 0.01) throw new Error('مجموع المشتريات + الشغل لازم يساوي المبلغ');
+    let left = sp.purchases; const closed = [];
+    db.ClientPurchases.filter(x => x.projectId === r.projectId && x.status !== 'collected' && x.approval !== 'pending').sort((x, y) => String(x.date).localeCompare(String(y.date)))
+      .forEach(x => { if (left <= 0.009) return; const due = purchDue(x); if (due <= 0) return; const pay = Math.min(due, left); left = r2(left - pay);
+        const got = r2(Math.min(n(x.cost), n(x.collectedAmount)) + pay);
+        Object.assign(x, got + 0.009 >= n(x.cost) ? { status: 'collected', collectedDate: r.date, collectedAmount: n(x.cost), collectedFrom: r.payer || 'العميل', collectedBy: '' } : { collectedAmount: got, collectedFrom: r.payer || 'العميل' }); closed.push(JSON.parse(JSON.stringify(x))); });
+    const toSt = r2(sp.stages + left);
     let payment = null;
-    if (left > 0.009) { payment = { id: uuid(), projectId: r.projectId, date: r.date, type: b.kind === 'purchases' ? 'تصفية حساب' : 'دفعة مرحلة أو دور', amount: left, method: r.method, notes: 'إشعار سداد من صفحة العميل', createdBy: me.email, createdAt: now, updatedAt: now }; db.ClientPayments.push(payment); }
-    Object.assign(r, { status: 'approved', reviewedAt: now, paymentId: payment ? payment.id : '' });
+    if (toSt > 0.009) { payment = { id: uuid(), projectId: r.projectId, date: r.date, type: 'دفعة مرحلة أو دور', amount: toSt, method: r.method, notes: (r.claimNo ? 'مستخلص رقم ' + r.claimNo + ' — ' : '') + (r.source === 'staff' ? 'حصّلها ' + r.collectorName : 'إشعار سداد'), createdBy: me.email, createdAt: now, updatedAt: now }; db.ClientPayments.push(payment); }
+    Object.assign(r, { status: 'approved', reviewedAt: now, paymentId: payment ? payment.id : '', purchasesAmount: r2(sp.purchases - left), stagesAmount: toSt });
     let claim = null; const C = (db.Claims || []).find(c => c.id === r.claimId);
     if (C && C.status === 'open' && db.PaymentReports.filter(x => x.claimId === C.id && x.status === 'approved').reduce((a, x) => a + n(x.amount), 0) + 0.5 >= n(C.amount)) { Object.assign(C, { status: 'paid', paidAt: now }); claim = C; }
     lsSet('demoDB4', db); return JSON.parse(JSON.stringify({ report: r, payment, purchases: closed, claim }));
@@ -4376,24 +4468,33 @@ function copyClientLink(pid) {
 }
 
 /** صفحة العميل: حسابه (اللي اتنفذ − اللي دفعه) + طرق الدفع + تسجيل إنه دفع بصورة التحويل */
+/** خانتين: جزء للمشتريات وجزء للشغل (المراحل) — تقدر تدفع/تحصّل أي جزء من أي واحدة */
+function splitFields(px, dueP, dueS, defP, defS) {
+  const upd = `(function(){const t=(+document.getElementById('${px}-pu').value||0)+(+document.getElementById('${px}-st').value||0);document.getElementById('${px}-tot').textContent=money(Math.round(t*100)/100)})()`;
+  return `<label class="f"><span>🛒 للمشتريات</span><input id="${px}-pu" type="number" inputmode="decimal" min="0" value="${defP > 0 ? defP : ''}" placeholder="0" oninput="${upd}"><em>المطلوب للمشتريات: ${money(dueP)}</em></label>
+    <label class="f"><span>🏗 للشغل (المراحل)</span><input id="${px}-st" type="number" inputmode="decimal" min="0" value="${defS > 0 ? defS : ''}" placeholder="0" oninput="${upd}"><em>المطلوب للشغل: ${money(dueS)}</em></label>
+    <div class="full res"><div class="l">الإجمالي</div><div class="v num" id="${px}-tot">${money(r2(n(defP) + n(defS)))}</div></div>`;
+}
+function splitVals(px) { const pu = r2(Math.max(0, n($('#' + px + '-pu').value))), st = r2(Math.max(0, n($('#' + px + '-st').value))); return { purchases: pu, stages: st, total: r2(pu + st) }; }
 /** صفحة العميل: المستخلصات اللي الشركة بعتتها — يشوف التفاصيل ويدفع منها */
 function portalClaims(d) {
   const L = d.claims || []; if (!L.length) return '';
   const open = L.filter(c => c.status === 'open'), paid = L.filter(c => c.status === 'paid');
-  const one = c => { const rest = r2(Math.max(0, c.amount - c.paid));
+  const one = c => { const rest = c.rest !== undefined ? c.rest : r2(Math.max(0, c.amount - c.paid));
     return `<div style="border:2px solid #d4af5f;border-radius:14px;padding:12px;margin-bottom:12px;background:#fffdf6">
-      <div style="display:flex;justify-content:space-between;gap:8px;align-items:start"><b style="font-size:16px">📄 ${esc(c.title)}</b><span class="small muted">${dateAr(c.date)}</span></div>
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:start"><b style="font-size:16px">📄 مستخلص رقم ${esc(c.no || '')}<div style="font-weight:normal;font-size:14px">${esc(c.title)}</div></b><span class="small muted">${dateAr(c.date)}</span></div>
       <div style="margin-top:6px">${claimRowsHTML(c.rows)}</div>
       ${c.photos.length ? `<div style="margin-top:8px">${photosHTML(c.photos.join('|'), 300)}</div>` : ''}
       ${c.note ? `<p class="small muted" style="margin:6px 0">${esc(c.note)}</p>` : ''}
       <div class="kpis" style="margin-top:8px"><div class="kpi"><div class="l">قيمة المستخلص</div><div class="v num">${money(c.amount)}</div></div>
         ${c.paid ? `<div class="kpi"><div class="l">اتدفع منه</div><div class="v num good">${money(c.paid)}</div></div>` : ''}
         <div class="kpi"><div class="l">المطلوب</div><div class="v num bad">${money(rest)}</div></div></div>
+      ${c.purchasesPart > 0 && c.stagesPart > 0 && rest > 0 ? `<div class="small muted" style="margin-top:6px">منه للمشتريات: <b>${money(c.restPurchases)}</b> — وللشغل: <b>${money(c.restStages)}</b> — تقدر تدفع أي جزء منهم</div>` : ''}
       ${c.pending ? `<div class="alert a small" style="margin-top:8px">⏳ دفعة ${money(c.pending)} بتتراجع من الشركة</div>` : ''}
-      ${rest > 0 ? `<button class="btn" style="width:100%;margin-top:10px" onclick="openClientPay('${c.kind === 'purchases' ? 'purchases' : 'stages'}','${c.id}')">💳 ادفع المستخلص ده (${money(rest)})</button>` : ''}</div>`; };
+      ${rest > 0 ? `<button class="btn" style="width:100%;margin-top:10px" onclick="openClientPay('', '${c.id}')">💳 ادفع المستخلص ده (${money(rest)})</button>` : ''}</div>`; };
   return `<div class="card"><h3>📄 المستخلصات</h3>
     ${open.length ? open.map(one).join('') : '<div class="alert g">✅ مفيش مستخلصات مستنية الدفع</div>'}
-    ${paid.length ? `<h4 style="margin:10px 0 4px">اتدفعت</h4>${paid.map(c => `<div class="small" style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--line)"><span>✅ ${esc(c.title)} <span class="muted">${dateAr(c.date)}</span></span><b class="num">${money(c.amount, false)}</b></div>`).join('')}` : ''}
+    ${paid.length ? `<h4 style="margin:10px 0 4px">اتدفعت</h4>${paid.map(c => `<div class="small" style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--line)"><span>✅ رقم ${esc(c.no || '')} — ${esc(c.title)} <span class="muted">${dateAr(c.date)}</span></span><b class="num">${money(c.amount, false)}</b></div>`).join('')}` : ''}
   </div>`;
 }
 /** صفحة العميل: مستحقات المشتريات اللي اتشرت لحسابه (المطلوب + اللي اتسدد) */
@@ -4436,14 +4537,16 @@ function openClientPay(kind, claimId) {
   const a = window._portalD.account;
   const cl = claimId ? (window._portalD.claims || []).find(c => c.id === claimId) : null;
   window._payClaim = cl ? cl.id : '';
+  const dueP = cl ? n(cl.restPurchases) : n(a.purchasesTotal), dueS = cl ? n(cl.restStages) : r2(Math.max(0, n(a.due) - n(a.purchasesTotal)));
+  const defP = cl ? dueP : kind === 'purchases' ? dueP : 0, defS = cl ? dueS : kind === 'purchases' ? 0 : dueS;
   $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this)$('#modal-root').innerHTML=''"><div class="modal" style="max-width:480px"><div class="mh"><h3>تسجيل دفعة</h3><button class="link gray" onclick="$('#modal-root').innerHTML=''">✕</button></div>
     <div class="mb"><div class="form">
-      <label class="f full"><span>دفعت كام *</span><input id="cp-amt" type="number" inputmode="decimal" value="${cl ? r2(Math.max(0, cl.amount - cl.paid)) : kind === 'purchases' ? a.purchasesTotal : a.due > 0 ? a.due : ''}">${cl ? `<em>دفعة عن: ${esc(cl.title)}</em>` : ''}</label>
+      ${cl ? `<div class="full alert b small">📄 دفعة عن مستخلص رقم ${esc(cl.no || '')} — ${esc(cl.title)}</div>` : ''}
+      ${splitFields('cp', dueP, dueS, defP, defS)}
       <label class="f"><span>دفعت إزاي</span><select id="cp-m">${opts(['إنستاباي', 'محفظة / فودافون كاش', 'تحويل بنكي', 'كاش'], 'إنستاباي')}</select></label>
       <label class="f"><span>التاريخ</span><input id="cp-d" type="date" value="${today()}"></label>
       <label class="f full"><span>الفلوس اتحولت / اتسلمت لمين</span><input id="cp-to" placeholder="مثلاً: حساب الشركة على إنستاباي / م. فلان"></label>
       <label class="f full"><span>اسمك (اللي دفع)</span><input id="cp-payer" value="${esc(window._portalD.project.client || '')}"></label>
-      ${a.purchasesTotal && !cl ? `<label class="f full"><span>الدفعة دي عن</span><select id="cp-k"><option value="stages">حساب الشغل (المراحل)</option><option value="purchases" ${kind === 'purchases' ? 'selected' : ''}>المشتريات لحسابي (${money(a.purchasesTotal)})</option></select></label>` : ''}
       <label class="f full"><span>صورة التحويل</span><input id="cp-ph" type="file" accept="image/*"></label>
       <label class="f full"><span>ملاحظة</span><input id="cp-n"></label>
       <div id="cp-err" class="full"></div>
@@ -4451,14 +4554,14 @@ function openClientPay(kind, claimId) {
     </div></div></div></div>`;
 }
 async function submitClientPay() {
-  const amount = n($('#cp-amt').value), method = $('#cp-m').value, f = $('#cp-ph').files[0];
+  const sp = splitVals('cp'), amount = sp.total, method = $('#cp-m').value, f = $('#cp-ph').files[0];
   const err = m => { $('#cp-err').innerHTML = `<div class="err">${esc(m)}</div>`; };
-  if (!(amount > 0)) return err('اكتب المبلغ');
+  if (!(amount > 0)) return err('اكتب المبلغ اللي دفعته (للمشتريات أو للشغل أو الاتنين)');
   if (method !== 'كاش' && !f) return err('ارفع صورة التحويل');
   $('#cp-go').disabled = true; $('#cp-go').textContent = 'جارِ الإرسال...';
   try {
     const photo = f ? await compressImage(f, 1400, 0.72) : '';
-    const body = { action: 'clientPay', c: CLIENT_TOKEN, claimId: window._payClaim || '', pin: window.__pin || clientPin(), amount, method, date: $('#cp-d').value, toWhom: $('#cp-to').value, payer: $('#cp-payer').value, note: $('#cp-n').value, kind: $('#cp-k') ? $('#cp-k').value : 'stages', photo, mime: 'image/jpeg' };
+    const body = { action: 'clientPay', c: CLIENT_TOKEN, claimId: window._payClaim || '', pin: window.__pin || clientPin(), amount, method, date: $('#cp-d').value, toWhom: $('#cp-to').value, payer: $('#cp-payer').value, note: $('#cp-n').value, purchasesAmount: sp.purchases, stagesAmount: sp.stages, photo, mime: 'image/jpeg' };
     if (DEMO) demoClientPay(body);
     else { const res = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) }); const j = await res.json(); if (!j.ok) throw new Error(j.error); }
     $('#modal-root').innerHTML = '';
