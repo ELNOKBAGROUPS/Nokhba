@@ -245,7 +245,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--line);background:#fafaf7}
  * ============================================================ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbxD6a8kvXkwiAVIIw-bLjjna5-B4mlFgqWgAepS9cwG8PRtumLAPG9iumpFIlqhjAo3/exec';                 // مثال: https://script.google.com/macros/s/AKfycb.../exec
 const COMPANY_NAME = 'مجموعة النخبة';
-const APP_VERSION = '3.9';          // رقم نسخة الموقع — بيزيد مع كل تحديث
+const APP_VERSION = '4.0';          // رقم نسخة الموقع — بيزيد مع كل تحديث
 const GITHUB_REPO = 'ELNOKBAGROUPS/Nokhba';   // المستودع اللي الموقع مرفوع عليه (للتحديث من جوه الموقع)
 const COMPANY_SUB = 'للمقاولات والتصميمات المعمارية والإنشائية';
 const COMPANY_EN = 'MK Construction Group';
@@ -2025,7 +2025,7 @@ function homeView() {
       <div class="quick">${ME.sections.map(sh => `<button class="btn" onclick="go('${SHEET_SECTION[sh]}');openForm('${SHEET_SECTION[sh]}')">+ ${SHEET_LABEL[sh]}</button>`).join('') || '<span class="muted">لسه ما اتحددلكش أقسام</span>'}</div></div>
     ${myCollectionsCard()}
     ${collectClaimCard()}
-    ${ME.custody ? `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">عهدتي</h3><span><button class="btn sm" onclick="openForm('custody')">💵 سلّمت فلوس لخزنة الشركة</button>${(ME.custodyTo || []).length ? ' <button class="btn sm" onclick="openTransfer()">🤝 سلّمت فلوس لزميل</button>' : ''}${ME.custody.length > 8 ? ' <button class="link" onclick="openMyStatement()">الكشف كامل ←</button>' : ''}</span></div>
+    ${ME.custody ? `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">عهدتي</h3><span>${ME.safeAccess ? `<button class="btn sm" onclick="openForm('custody')">💵 سلّمت فلوس لخزنة الشركة</button>` : ''}${(ME.custodyTo || []).length ? ' <button class="btn sm" onclick="openTransfer()">🤝 سلّمت فلوس لزميل</button>' : ''}${ME.custody.length > 8 ? ' <button class="link" onclick="openMyStatement()">الكشف كامل ←</button>' : ''}</span></div>
       ${DB.Custodies.filter(c => c.holderEmail === ME.email && custPending(c)).map(c => `<div class="alert a small" style="margin-top:8px">${dateAr(c.date)} — سلّمت ${money(c.amount)} لـ ${esc(c.source || 'خزنة الشركة')} — مستني موافقة صاحب الشركة</div>`).join('')}
       ${transfersHTML()}
       <div style="margin-top:10px">${statementHTML(ME.custody, 8)}</div></div>` : ''}
@@ -2055,7 +2055,7 @@ function usersView() {
       <tbody>${list.map(u => `<tr>
         <td data-label="الاسم"><b>${esc(u.name)}</b><div class="small muted" dir="ltr" style="text-align:right">👤 ${esc(u.email)}</div></td>
         <td data-label="الحالة"><span class="badge ${u.status === 'approved' ? 'g' : u.status === 'pending' ? 'a' : 'r'}">${USER_STATUS[u.status] || u.status}</span></td>
-        <td data-label="الدور">${esc(u.role || '—')}</td>
+        <td data-label="الدور">${esc(u.role || '—')}${String(u.safeAccess) === 'yes' ? '<div class="badge g" style="margin-top:4px">🏦 خزنة الشركة</div>' : ''}${u.custodyTo ? `<div class="small muted">يسلّم لـ: ${esc(String(u.custodyTo).split(',').filter(Boolean).map(e => (DB.Users.find(x => x.email === e) || {}).name || e).join('، '))}</div>` : ''}</td>
         <td data-label="يسجّل في" class="small">${esc(secText(u))}</td>
         <td data-label="المشاريع" class="small">${esc(projText(u))}</td>
         <td data-label="عدد تسجيلاته" class="num">${SHEETS_WITH_BY.reduce((a, sh) => a + DB[sh].filter(r => r.createdBy === u.email).length, 0)}</td>
@@ -2071,7 +2071,7 @@ function openUser(id, approving) {
   const projs = String(u.projects || '').split(',').filter(Boolean);
   const role = u.role || 'مهندس';
   const useSecs = secs.length ? secs : ROLE_SECTIONS[role];
-  const CT_SEL = String(u.custodyTo || '').split(',').filter(Boolean), SELF = u.email;
+  const CT_SEL = String(u.custodyTo || '').split(',').filter(Boolean), SELF = u.email, SAFE = String(u.safeAccess) === 'yes';
   $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this)$('#modal-root').innerHTML=''">
     <div class="modal"><div class="mh"><h3>${approving ? 'موافقة على' : 'صلاحيات'} ${esc(u.name)}</h3><button class="link gray" onclick="$('#modal-root').innerHTML=''">✕</button></div>
     <div class="mb"><div class="form">
@@ -2082,7 +2082,7 @@ function openUser(id, approving) {
       <label class="f full"><span>الحالة</span><select id="u-status">${opts(USER_STATUS, approving ? 'approved' : u.status)}</select></label>
       <div class="full"><span class="small muted">الأقسام اللي يقدر يسجّل فيها</span>
         <div class="checks" id="u-secs">${ENTRY_SHEETS.map(sh => `<label><input type="checkbox" value="${sh}" ${useSecs.includes(sh) ? 'checked' : ''}> ${SHEET_LABEL[sh]}</label>`).join('')}</div></div>
-${custodyToField(CT_SEL, SELF)}
+${custodyToField(CT_SEL, SELF, SAFE)}
       <div class="full"><span class="small muted">المشاريع المسموح له يسجّل عليها</span>
         <div class="checks"><label><input type="checkbox" id="u-all" ${projs.includes('*') ? 'checked' : ''} onchange="document.querySelectorAll('#u-projs input').forEach(i=>i.disabled=this.checked)"> <b>كل المشاريع</b></label></div>
         <div class="checks" id="u-projs">${activeProjects().map(p => `<label><input type="checkbox" value="${p.id}" ${projs.includes(p.id) ? 'checked' : ''} ${projs.includes('*') ? 'disabled' : ''}> ${esc(p.name)}</label>`).join('')}</div></div>
@@ -2092,7 +2092,7 @@ ${custodyToField(CT_SEL, SELF)}
     </div></div></div></div>`;
 }
 function openNewUser() {
-  const role = 'مهندس', CT_SEL = [], SELF = '';
+  const role = 'مهندس', CT_SEL = [], SELF = '', SAFE = false;
   $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this)$('#modal-root').innerHTML=''">
     <div class="modal"><div class="mh"><h3>+ مستخدم جديد</h3><button class="link gray" onclick="$('#modal-root').innerHTML=''">✕</button></div>
     <div class="mb"><div class="form">
@@ -2102,7 +2102,7 @@ function openNewUser() {
       <label class="f"><span>كلمة المرور * (6 على الأقل)</span><input id="u-pass" type="text" autocomplete="off" dir="ltr"></label>
       <div class="full"><span class="small muted">الأقسام اللي يقدر يسجّل فيها</span>
         <div class="checks" id="u-secs">${ENTRY_SHEETS.map(sh => `<label><input type="checkbox" value="${sh}" ${ROLE_SECTIONS[role].includes(sh) ? 'checked' : ''}> ${SHEET_LABEL[sh]}</label>`).join('')}</div></div>
-${custodyToField(CT_SEL, SELF)}
+${custodyToField(CT_SEL, SELF, SAFE)}
       <div class="full"><span class="small muted">المشاريع المسموح له يسجّل عليها</span>
         <div class="checks"><label><input type="checkbox" id="u-all" onchange="document.querySelectorAll('#u-projs input').forEach(i=>i.disabled=this.checked)"> <b>كل المشاريع</b></label></div>
         <div class="checks" id="u-projs">${activeProjects().map(p => `<label><input type="checkbox" value="${p.id}"> ${esc(p.name)}</label>`).join('')}</div></div>
@@ -2111,9 +2111,11 @@ ${custodyToField(CT_SEL, SELF)}
         <button class="btn sec" onclick="$('#modal-root').innerHTML=''">إلغاء</button><button class="btn" onclick="saveNewUser()">إنشاء الحساب</button></div>
     </div></div></div></div>`;
 }
-function custodyToField(sel, self) {
+function custodyToField(sel, self, safe) {
   const L = DB.Users.filter(u => u.status === 'approved' && u.email !== self);
-  return `<div class="full"><span class="small muted">يقدر يسلّم فلوس ويسجّل مصروفات من عهدة مين (غير عهدته)</span>
+  return `<div class="full"><label class="checks" style="display:block"><input type="checkbox" id="u-safe" ${safe ? 'checked' : ''}> <b>🏦 تظهر عنده خزنة الشركة</b> — يقدر يسلّم فلوس لخزنة الشركة (بموافقتك)</label>
+    <em class="small muted">اللي مش متعلّم عليه مايقدرش يسلّم للخزنة — يسلّم للزميل اللي تحدده تحت (زي المدير)</em></div>
+    <div class="full"><span class="small muted">يقدر يسلّم فلوس ويسجّل مصروفات من عهدة مين (غير عهدته)</span>
     <div class="checks" id="u-ct">${L.map(u => `<label><input type="checkbox" value="${esc(u.email)}" ${sel.includes(u.email) ? 'checked' : ''}> ${esc(u.name)}${u.role ? ' — ' + esc(u.role) : ''}</label>`).join('') || '<span class="small muted">مفيش مستخدمين تانيين لسه</span>'}</div>
     <em class="small muted">مثلاً المهندس يسلّم فلوس المستخلص للمدير أو المحاسب — والمستلم لازم يوافق</em></div>`;
 }
@@ -2121,7 +2123,7 @@ const ctVals = () => [...document.querySelectorAll('#u-ct input:checked')].map(i
 async function saveNewUser() {
   const d = { name: $('#u-name').value.trim(), role: $('#u-role').value, username: $('#u-user').value.trim().toLowerCase(), password: $('#u-pass').value.trim(),
     sections: [...document.querySelectorAll('#u-secs input:checked')].map(i => i.value),
-    projects: $('#u-all').checked ? ['*'] : [...document.querySelectorAll('#u-projs input:checked')].map(i => i.value), custodyTo: ctVals() };
+    projects: $('#u-all').checked ? ['*'] : [...document.querySelectorAll('#u-projs input:checked')].map(i => i.value), custodyTo: ctVals(), safeAccess: $('#u-safe').checked };
   const err = !d.name ? 'اكتب الاسم' : !/^[a-z0-9._-]{3,30}$/.test(d.username) ? 'اسم المستخدم من 3 لـ 30 حرف إنجليزي أو أرقام من غير مسافات' : d.password.length < 6 ? 'كلمة المرور لازم 6 حروف أو أرقام على الأقل'
     : !d.sections.length ? 'اختار قسم واحد على الأقل' : !d.projects.length ? 'اختار مشروع واحد على الأقل (أو كل المشاريع)' : '';
   if (err) { $('#form-err').innerHTML = `<div class="err">${esc(err)}</div>`; return; }
@@ -2147,7 +2149,7 @@ async function saveUser(id) {
   try {
     const pass = $('#u-pass') ? $('#u-pass').value.trim() : '';
     if (pass && pass.length < 6) throw new Error('كلمة المرور لازم 6 حروف أو أرقام على الأقل');
-    const rec = await apiPost({ action: 'setUser', id, data: { name: $('#u-name').value, role: $('#u-role').value, status, sections, projects, custodyTo: ctVals(), ...(pass ? { password: pass } : {}) } });
+    const rec = await apiPost({ action: 'setUser', id, data: { name: $('#u-name').value, role: $('#u-role').value, status, sections, projects, custodyTo: ctVals(), safeAccess: $('#u-safe').checked, ...(pass ? { password: pass } : {}) } });
     DB.Users = DB.Users.map(u => u.id === id ? rec : u);
     $('#modal-root').innerHTML = ''; toast('تم حفظ الصلاحيات'); render();
   } catch (e) { $('#form-err').innerHTML = `<div class="err">${esc(e.message)}</div>`; } finally { busy(false); }
@@ -2245,7 +2247,7 @@ function myCustodyCard() {
   const mine = DB.Custodies.filter(c => custPending(c) || c.status === 'rejected').filter(c => c.holderEmail === ME.email).slice(-5).reverse();
   return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
       <h3 style="margin:0">عهدتي: معاك ${money(s.bal)}</h3>
-      <span><button class="btn sm" onclick="openForm('custody')">💵 سلّمت فلوس لخزنة الشركة</button> <button class="btn sm sec" onclick="openMyStatement()">الكشف</button></span></div>
+      <span>${ME.safeAccess ? `<button class="btn sm" onclick="openForm('custody')">💵 سلّمت فلوس لخزنة الشركة</button> ` : ''}<button class="btn sm sec" onclick="openMyStatement()">الكشف</button></span></div>
     ${mine.length ? `<div style="margin-top:8px">${mine.map(c => `<div class="small">• ${dateAr(c.date)} — ${money(c.amount)}${custStatusBadge(c)}</div>`).join('')}</div>` : ''}</div>`;
 }
 function custodyBlock() {
@@ -3654,7 +3656,7 @@ function demoMe(db) {
   if (role === 'owner') return { isOwner: true, email: DEMO_OWNER, name: 'م. كريم عطا سعيد', role: 'صاحب الشركة', status: 'approved', sections: ENTRY_SHEETS, projects: ['*'] };
   const u = db.Users.find(x => x.email === (role === 'eng' ? 'ahmed.eng@gmail.com' : role === 'mgr' ? 'mgr.demo@gmail.com' : 'mostafa.new@gmail.com'));
   const ct = String(u.custodyTo || '').split(',').filter(Boolean);
-  return { isOwner: false, isManager: u.role === 'مدير', email: u.email, name: u.name, role: u.role, status: u.status,
+  return { isOwner: false, isManager: u.role === 'مدير', safeAccess: String(u.safeAccess) === 'yes', email: u.email, name: u.name, role: u.role, status: u.status,
     sections: String(u.sections || '').split(',').filter(Boolean), projects: String(u.projects || '').split(',').filter(Boolean),
     custodyTo: db.Users.filter(x => x.status === 'approved' && ct.includes(x.email) && x.email !== u.email).map(x => ({ email: x.email, name: x.name, role: x.role })) };
 }
@@ -3858,6 +3860,7 @@ function demoPost(b) {
     db.EditRequests.push(q); lsSet('demoDB4', db); return JSON.parse(JSON.stringify(q));
   }
   if (b.action === 'changePassword') return { ok: true };
+  if (b.action === 'add' && b.sheet === 'Custodies' && !me.isOwner && !me.safeAccess) throw new Error('مش مسموح لك تسلّم لخزنة الشركة — سلّم الفلوس للزميل اللي صاحب الشركة محدده');
   if (b.action === 'add' && b.sheet === 'Custodies') {
     let d = b.data;
     if (me.isOwner) d = { ...d, status: 'approved', reviewedAt: now };
@@ -3979,7 +3982,7 @@ function demoPost(b) {
   }
   if (b.action === 'addUser') {
     if (db.Users.some(u => u.email === b.data.username) || b.data.username === 'karim') throw new Error('اسم المستخدم ده موجود قبل كده');
-    const out = { id: uuid(), email: b.data.username, name: b.data.name, role: b.data.role, status: 'approved', sections: b.data.sections.join(','), projects: b.data.projects.join(','), custodyTo: (b.data.custodyTo || []).join(','), createdAt: now };
+    const out = { id: uuid(), email: b.data.username, name: b.data.name, role: b.data.role, status: 'approved', sections: b.data.sections.join(','), projects: b.data.projects.join(','), custodyTo: (b.data.custodyTo || []).join(','), safeAccess: b.data.safeAccess ? 'yes' : '', createdAt: now };
     db.Users.push(out); lsSet('demoDB4', db); return out;
   }
   if (b.action === 'add' && b.sheet === 'ClientPayments' && !me.isOwner) {
@@ -4007,7 +4010,7 @@ function demoPost(b) {
   }
   else if (b.action === 'setUser') {
     const i = db.Users.findIndex(u => u.id === b.id); const d = { ...b.data };
-    if (Array.isArray(d.sections)) d.sections = d.sections.join(','); if (Array.isArray(d.projects)) d.projects = d.projects.join(','); if (Array.isArray(d.custodyTo)) d.custodyTo = d.custodyTo.join(',');
+    if (Array.isArray(d.sections)) d.sections = d.sections.join(','); if (Array.isArray(d.projects)) d.projects = d.projects.join(','); if (Array.isArray(d.custodyTo)) d.custodyTo = d.custodyTo.join(','); if ('safeAccess' in d) d.safeAccess = d.safeAccess ? 'yes' : '';
     out = db.Users[i] = { ...db.Users[i], ...d, updatedAt: now };
   }
   else if (b.action === 'update') { const i = db[b.sheet].findIndex(r => r.id === b.id); if (i < 0) throw new Error('السجل غير موجود'); out = db[b.sheet][i] = { ...db[b.sheet][i], ...b.data, updatedAt: now }; }
@@ -4049,7 +4052,7 @@ function demoSeed() {
   db.Stages = [...s1, ...s2];
   db.Users = [
     { id: uuid(), email: 'ahmed.eng@gmail.com', name: 'م. أحمد سمير', role: 'مهندس', status: 'approved', sections: 'DailyReports,Labor,Concrete,MaterialsGuide,DailyExpenses', projects: p1, custodyTo: 'mgr.demo@gmail.com', createdAt: new Date().toISOString() },
-    { id: uuid(), email: 'mgr.demo@gmail.com', name: 'أ. سامح (مدير)', role: 'مدير', status: 'approved', sections: 'DailyReports,Labor,Concrete,MaterialsGuide,DailyExpenses,ToolsAndWood,ClientPurchases,ClientPayments', projects: '*', custodyTo: '', createdAt: new Date().toISOString() },
+    { id: uuid(), email: 'mgr.demo@gmail.com', name: 'أ. سامح (مدير)', role: 'مدير', status: 'approved', sections: 'DailyReports,Labor,Concrete,MaterialsGuide,DailyExpenses,ToolsAndWood,ClientPurchases,ClientPayments', projects: '*', custodyTo: '', safeAccess: 'yes', createdAt: new Date().toISOString() },
     { id: uuid(), email: 'mostafa.new@gmail.com', name: 'مصطفى عادل', role: '', status: 'pending', sections: '', projects: '', createdAt: new Date().toISOString() }
   ];
   SHEETS_WITH_BY.forEach(sh => (db[sh] ||= []).forEach(r => r.createdBy = DEMO_OWNER));
