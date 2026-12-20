@@ -227,7 +227,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--line);background:#fafaf7}
     <div><h1 id="company-name">مجموعة النخبة</h1><small id="company-sub">للمقاولات والتصميمات المعمارية والإنشائية</small></div>
     <div class="sp"></div>
     <span class="sync" id="sync-state"></span>
-    <button class="btn-top" id="bell" onclick="go(pendingRequests().length ? 'requests' : pendingUsers().length ? 'users' : 'debts')" title="التنبيهات">🔔 <b id="bell-n"></b></button>
+    <button class="btn-top" id="bell" onclick="go(pendingRequests().length ? 'requests' : !isOwner() ? 'dashboard' : pendingUsers().length ? 'users' : 'debts')" title="التنبيهات">🔔 <b id="bell-n"></b></button>
     <button class="btn-top" onclick="loadAll()" title="تحديث البيانات">⟳</button>
     <button class="btn-top" id="sys-btn" onclick="openSystem()" title="تحديث الموقع والنسخ الاحتياطي" style="display:none">⚙</button>
     <button class="btn-top" id="me-btn" onclick="logout()" title="تسجيل الخروج" style="display:none"></button>
@@ -295,7 +295,8 @@ const KOMANDA = 'كومندا';   // الفئة في سجلات المقطوعي
 const LABOR_QTY_LABEL = { 'يومية': 'عدد الأيام', 'مقطوعية دور سقف وأعمدة': 'عدد الأدوار', 'بالمتر المكعب': 'الكمية م³', 'بالمتر المربع': 'الكمية م²', 'مقطوعية عامة': 'العدد' };
 const POUR_ELEMENTS = ['أعمدة', 'سقف', 'قواعد'];
 const POUR_METHODS = ['أنفار', 'خلاطة نحلة', 'بامب'];
-const DAILY_CATS = ['فطار وغدا (إعاشة)', 'مواصلات', 'دخان (سجاير ومشروبات)', 'نقل عدة (مشال ونقل)'];
+const OLD_FOOD_CAT = 'فطار وغدا (إعاشة)';   // البند القديم قبل الفصل — بيفضل ظاهر في السجلات القديمة
+const DAILY_CATS = ['فطار (إعاشة)', 'غدا (إعاشة)', 'مواصلات', 'دخان (سجاير ومشروبات)', 'نقل عدة (مشال ونقل)'];
 const FIXED_TYPES = ['مرتب مهندس', 'إيجار المخزن', 'إيجار المكتب', 'مصروف ثابت آخر'];
 const EXIST_OP = 'عدة موجودة';
 const RENT_IN_OP = 'إيجار عدة من بره';   // عدة مأجّرينها من حد (مصروف على الموقع)
@@ -354,6 +355,9 @@ let CURRENT = 'dashboard';
 let ME = null;                       // المستخدم الحالي وصلاحياته (من السيرفر)
 let ID_TOKEN = (() => { try { return localStorage.getItem('sess') || ''; } catch { return ''; } })();   // جلسة الدخول (اسم مستخدم + كلمة مرور)
 const isOwner = () => !!(ME && ME.isOwner);
+/** المدير: بيعدّل ويحذف على طول، وبيراجع طلبات تعديل الموظفين مع صاحب الشركة */
+const isMgr = () => !!(ME && !ME.isOwner && ME.isManager);
+const canReview = () => isOwner() || isMgr();
 const ROLES = ['مهندس', 'مشرف', 'محاسب', 'مدير'];
 const ENTRY_SHEETS = ['DailyReports', 'Labor', 'Concrete', 'MaterialsGuide', 'MixDesigns', 'DailyExpenses', 'ToolsAndWood', 'ClientPurchases', 'ClientPayments', 'FixedExpenses', 'Custodies', 'Contacts', 'Rentals'];
 const SHARED_SHEETS = ['Contacts', 'MixDesigns'];
@@ -1038,9 +1042,9 @@ const SECTIONS = {
 
   daily: {
     sheet: 'DailyExpenses', title: 'النثريات والإعاشة اليومية', add: 'تسجيل مصروف يومي',
-    sub: 'فطار وغدا، مواصلات، دخان ومشروبات، نقل عدة',
+    sub: 'فطار، غدا، مواصلات، دخان ومشروبات، نقل عدة',
     fields: [F.project(), F.stage(), F.date(),
-      { k: 'category', label: 'البند', type: 'select', options: DAILY_CATS, required: true },
+      { k: 'category', label: 'البند', type: 'select', optionsFn: v => v.category && !DAILY_CATS.includes(v.category) ? [...DAILY_CATS, v.category] : DAILY_CATS, required: true },
       { k: 'amount', label: 'المبلغ', type: 'number', required: true },
       F.paidFrom(),
       F.notes()],
@@ -1051,7 +1055,7 @@ const SECTIONS = {
       { k: 'amount', label: 'المبلغ', money: true, total: true },
       { k: 'notes', label: 'ملاحظات', cls: 'small muted' }
     ],
-    extraFilter: { k: 'category', label: 'كل البنود', options: DAILY_CATS }
+    extraFilter: { k: 'category', label: 'كل البنود', options: [...DAILY_CATS, OLD_FOOD_CAT] }
   },
 
   fixed: {
@@ -1441,7 +1445,7 @@ function getF(id) { return FILTERS[id] ||= { projectId: '', from: '', to: '', q:
 
 function visibleTabs() {
   if (isOwner()) return [...TABS, ['requests', 'طلبات التعديل'], ['users', 'المستخدمين']];
-  return [['dashboard', 'الرئيسية'], ...TABS.filter(([id]) => ME && Object.keys(SHEET_SECTION).some(sh => (SHEET_SECTION[sh] === id || (['transfers', 'maint', 'stock', 'rentin'].includes(id) && sh === 'ToolsAndWood')) && canSheet(sh)))];
+  return [['dashboard', 'الرئيسية'], ...(isMgr() ? [['requests', 'طلبات التعديل']] : []), ...TABS.filter(([id]) => ME && Object.keys(SHEET_SECTION).some(sh => (SHEET_SECTION[sh] === id || (['transfers', 'maint', 'stock', 'rentin'].includes(id) && sh === 'ToolsAndWood')) && canSheet(sh)))];
 }
 const tabAllowed = id => visibleTabs().some(([t]) => t === id);
 const TAB_GROUPS = [
@@ -1490,7 +1494,7 @@ function render() {
     : CURRENT === 'dashboard' ? dashboardView() : CURRENT === 'debts' ? debtsView() : CURRENT === 'users' ? usersView() : CURRENT === 'requests' ? requestsView() : sectionView(CURRENT);
   $('#app').innerHTML = banner + view;
   const nRem = isOwner() ? reminders().length + pendingUsers().length + pendingRequests().length + pendingCustody().length + DB.CollectionTasks.filter(t => t.status === 'reported').length + stagesAwaitingClaim().length + DB.ClientPurchases.filter(r => r.approval === 'pending').length + DB.PaymentReports.filter(r => r.status === 'pending').length + (DB.CustodyTransfers || []).filter(t => t.status === 'pending').length
-    : (DB.CustodyTransfers || []).filter(t => t.status === 'pending' && t.toEmail === ME.email).length;
+    : (DB.CustodyTransfers || []).filter(t => t.status === 'pending' && t.toEmail === ME.email).length + (isMgr() ? pendingRequests().length : 0);
   $('#bell-n').textContent = nRem || '';
   $('#bell').classList.toggle('hot', nRem > 0);
   afterRender();
@@ -1534,14 +1538,14 @@ function sectionView(id) {
   const owner = isOwner();
   const cols = owner && SHEETS_WITH_BY.includes(S.sheet) ? [...S.columns, { k: 'createdBy', label: 'سجّله', fmt: r => `<span class="small muted">${esc(userLabel(r.createdBy))}</span>` }] : S.columns;
   const body = rows.map(r => `<tr>${cols.map(c => `<td data-label="${esc(c.label)}" class="${c.cls || (c.money ? 'num' : '')}">${c.fmt ? c.fmt(r) : c.money ? money(r[c.k], false) : esc(r[c.k])}</td>`).join('')}
-      <td class="row-actions">${owner ? `${S.extraActions ? S.extraActions(r) : ''}${S.fields.length ? `<button class="link gray" onclick="openForm('${id}','${r.id}')">تعديل</button>` : ''}<button class="link red" onclick="deleteRecord('${S.sheet}','${r.id}')">حذف</button>` : staffRowAction(id, S.sheet, r)}</td></tr>`).join('');
+      <td class="row-actions">${owner ? `${S.extraActions ? S.extraActions(r) : ''}${S.fields.length ? `<button class="link gray" onclick="openForm('${id}','${r.id}')">تعديل</button>` : ''}<button class="link red" onclick="deleteRecord('${S.sheet}','${r.id}')">حذف</button>` : isMgr() ? `${S.fields.length ? `<button class="link gray" onclick="openForm('${id}','${r.id}')">تعديل</button>` : ''}<button class="link red" onclick="deleteRecord('${S.sheet}','${r.id}')">حذف</button>` : staffRowAction(id, S.sheet, r)}</td></tr>`).join('');
   const hasTotal = cols.some(c => c.total);
   const foot = hasTotal && rows.length ? `<tfoot><tr>${cols.map((c, i) => `<td data-label="${c.total ? esc(c.label) : ''}" class="num ${c.total || i === 0 ? '' : 'emp'}">${c.total ? (c.totalFmt ? c.totalFmt(sum(rows, c.k)) : money(sum(rows, c.k), false)) : i === 0 ? `الإجمالي (${rows.length})` : ''}</td>`).join('')}<td></td></tr></tfoot>` : '';
   return `
     <div class="ph"><div><h2>${S.title}</h2><p>${S.subFn ? S.subFn() : S.sub}</p></div>
       ${!S.noAdd && (owner || S.sheet !== 'Projects') ? `<button class="btn" onclick="openForm('${id}')">+ ${S.addFn ? S.addFn() : S.add}</button>` : ''}</div>
     ${S.top && (owner || id === 'materials') ? S.top(f) : ''}
-    ${owner ? '' : '<div class="small muted" style="margin-bottom:8px">بيظهر هنا اللي انت سجلته بس. لو فيه غلط اضغط «طلب تعديل» والطلب هيروح لصاحب الشركة.</div>'}
+    ${owner || isMgr() ? '' : '<div class="small muted" style="margin-bottom:8px">بيظهر هنا اللي انت سجلته بس. لو فيه غلط اضغط «طلب تعديل» والطلب هيروح لصاحب الشركة.</div>'}
     <div class="card">${filterBar}
       <div class="tbl-wrap"><table class="resp"><thead><tr>${cols.map(c => `<th>${c.label}</th>`).join('')}<th></th></tr></thead>
       <tbody>${body}</tbody>${foot}</table>${rows.length ? '' : '<div class="empty">لا توجد سجلات</div>'}</div>
@@ -1555,7 +1559,7 @@ let FORM = null;   // { id, recId, values }
 
 function openForm(id, recId, preset) {
   const S = SECTIONS[id];
-  const request = !!recId && !isOwner();   // الموظف: التعديل = طلب لصاحب الشركة
+  const request = !!recId && !isOwner() && !isMgr();   // الموظف: التعديل = طلب لصاحب الشركة (المدير بيعدّل على طول)
   if (S.fields.some(x => x.type === 'project' && x.required) && !DB.Projects.length && id !== 'projects') {
     toast('أضف مشروعاً أولاً من قسم المشاريع', true); return;
   }
@@ -1767,7 +1771,7 @@ function recordSummary(sheet, r) {
     ClientPurchases: `${r.item} — ${money(r.cost)}`, ClientPayments: `${r.type} — ${money(r.amount)}`, FixedExpenses: `${r.type} ${r.month} — ${money(r.amount)}` })[sheet] || '';
   return `${dateAr(r.date)} · ${esc(projName(r.projectId))} · ${esc(d)}`;
 }
-const pendingRequests = () => DB.EditRequests.filter(q => q.status === 'pending');
+const pendingRequests = () => canReview() ? DB.EditRequests.filter(q => q.status === 'pending' && q.createdBy !== ME.email) : [];
 
 function requestsView() {
   const pend = pendingRequests().sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
@@ -1791,12 +1795,12 @@ function requestsView() {
     </div>`;
   };
   return `
-    <div class="ph"><div><h2>طلبات التعديل</h2><p>الموظفين ما يقدروش يعدّلوا أو يمسحوا. طلباتهم بتوصل هنا، ولما توافق بتتنفذ على طول.</p></div></div>
+    <div class="ph"><div><h2>طلبات التعديل</h2><p>الموظفين ما يقدروش يعدّلوا أو يمسحوا. طلباتهم بتوصل هنا لصاحب الشركة والمدير، وأي واحد فيهم يوافق بتتنفذ على طول.</p></div></div>
     ${pend.length ? pend.map(card).join('') : '<div class="card"><div class="muted">مفيش طلبات مستنية ✓</div></div>'}
     <div class="card"><h3>آخر الطلبات اللي اتراجعت</h3><div class="tbl-wrap"><table>
-      <thead><tr><th>التاريخ</th><th>الموظف</th><th>القسم</th><th>النوع</th><th>القرار</th><th>السبب</th></tr></thead>
+      <thead><tr><th>التاريخ</th><th>الموظف</th><th>القسم</th><th>النوع</th><th>القرار</th><th>راجعه</th><th>السبب</th></tr></thead>
       <tbody>${done.map(q => `<tr><td>${dateAr(String(q.reviewedAt).slice(0, 10))}</td><td>${esc(userLabel(q.createdBy))}</td><td>${SHEET_LABEL[q.sheet] || q.sheet}</td>
-        <td>${q.type === 'delete' ? 'حذف' : 'تعديل'}</td><td><span class="badge ${q.status === 'approved' ? 'g' : 'r'}">${q.status === 'approved' ? 'اتوافق' : 'اترفض'}</span>${q.reviewNote ? `<div class="small muted">${esc(q.reviewNote)}</div>` : ''}</td><td class="small">${esc(q.reason)}</td></tr>`).join('')}</tbody>
+        <td>${q.type === 'delete' ? 'حذف' : 'تعديل'}</td><td><span class="badge ${q.status === 'approved' ? 'g' : 'r'}">${q.status === 'approved' ? 'اتوافق' : 'اترفض'}</span>${q.reviewNote ? `<div class="small muted">${esc(q.reviewNote)}</div>` : ''}</td><td class="small">${esc(q.reviewedByName || (q.reviewedBy ? userLabel(q.reviewedBy) : 'صاحب الشركة'))}</td><td class="small">${esc(q.reason)}</td></tr>`).join('')}</tbody>
     </table>${done.length ? '' : '<div class="empty">لسه مفيش</div>'}</div></div>`;
 }
 
@@ -2023,6 +2027,7 @@ function homeView() {
     <div class="ph"><div><h2>أهلاً ${esc(ME.name)}</h2><p>${esc(ME.role || 'موظف')} — ${esc(ME.email)}</p></div><button class="btn sec" onclick="openChangePassword()">🔑 تغيير كلمة المرور</button></div>
     <div class="card"><h3>سجّل جديد</h3>
       <div class="quick">${ME.sections.map(sh => `<button class="btn" onclick="go('${SHEET_SECTION[sh]}');openForm('${SHEET_SECTION[sh]}')">+ ${SHEET_LABEL[sh]}</button>`).join('') || '<span class="muted">لسه ما اتحددلكش أقسام</span>'}</div></div>
+    ${isMgr() && pendingRequests().length ? `<div class="alert r" style="cursor:pointer" onclick="go('requests')">📝 في ${pendingRequests().length} طلب تعديل/حذف من الموظفين مستني ردك ←</div>` : ''}
     ${myCollectionsCard()}
     ${collectClaimCard()}
     ${ME.custody ? `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">عهدتي</h3><span>${ME.safeAccess ? `<button class="btn sm" onclick="openForm('custody')">💵 سلّمت فلوس لخزنة الشركة</button>` : ''}${(ME.custodyTo || []).length ? ' <button class="btn sm" onclick="openTransfer()">🤝 سلّمت فلوس لزميل</button>' : ''}${ME.custody.length > 8 ? ' <button class="link" onclick="openMyStatement()">الكشف كامل ←</button>' : ''}</span></div>
@@ -2031,9 +2036,9 @@ function homeView() {
       <div style="margin-top:10px">${statementHTML(ME.custody, 8)}</div></div>` : ''}
     <div class="card"><h3>المشاريع المسموح لك</h3>
       ${DB.Projects.length ? DB.Projects.map(p => `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)"><span><b>${esc(p.name)}</b>${p.location ? ' <span class="small muted">— ' + esc(p.location) + '</span>' : ''}</span>${progBar(projectProgress(p.id))}</div>`).join('') : '<span class="muted">مفيش مشاريع متحددة لك — كلّم صاحب الشركة</span>'}</div>
-    ${DB.EditRequests.length ? `<div class="card"><h3>طلبات التعديل بتاعتك</h3><div class="tbl-wrap"><table>
+    ${DB.EditRequests.some(q => q.createdBy === ME.email) ? `<div class="card"><h3>طلبات التعديل بتاعتك</h3><div class="tbl-wrap"><table>
       <thead><tr><th>التاريخ</th><th>القسم</th><th>النوع</th><th>الحالة</th><th>رد صاحب الشركة</th></tr></thead>
-      <tbody>${DB.EditRequests.slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 10).map(q => `<tr><td>${dateAr(String(q.createdAt).slice(0, 10))}</td><td>${SHEET_LABEL[q.sheet] || q.sheet}</td>
+      <tbody>${DB.EditRequests.filter(q => q.createdBy === ME.email).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 10).map(q => `<tr><td>${dateAr(String(q.createdAt).slice(0, 10))}</td><td>${SHEET_LABEL[q.sheet] || q.sheet}</td>
         <td>${q.type === 'delete' ? 'حذف' : 'تعديل'}</td><td><span class="badge ${q.status === 'approved' ? 'g' : q.status === 'rejected' ? 'r' : 'a'}">${{ pending: 'مستني', approved: 'اتوافق ✓', rejected: 'اترفض' }[q.status]}</span></td><td class="small">${esc(q.reviewNote || '')}</td></tr>`).join('')}</tbody>
     </table></div></div>` : ''}
     <div class="card"><h3>آخر اللي سجلته</h3><div class="tbl-wrap"><table class="resp">
@@ -2216,7 +2221,8 @@ function withBal(L) {
 }
 const custodySum = L => ({ inn: r2(sum(L, 'inn')), out: r2(sum(L, 'out')), bal: r2(sum(L, 'inn') - sum(L, 'out')),
   received: r2(sum(L.filter(l => l.kind === 'استلام عهدة'), 'inn')), collected: r2(sum(L.filter(l => l.kind === 'تحصيل مشتريات' || l.kind === 'تحصيل من العميل' || l.kind === 'إيجار عدة'), 'inn')),
-  spent: r2(sum(L.filter(l => l.kind === 'صرف' || l.kind === 'سداد مديونية'), 'out')), returned: r2(sum(L.filter(l => l.kind === 'رد عهدة'), 'out')) });
+  spent: r2(sum(L.filter(l => l.kind === 'صرف' || l.kind === 'سداد مديونية'), 'out')), returned: r2(sum(L.filter(l => l.kind === 'رد عهدة'), 'out')),
+  fromMate: r2(sum(L.filter(l => l.kind === 'استلم من زميل'), 'inn')), toMate: r2(sum(L.filter(l => l.kind === 'سلّم لزميل'), 'out')) });
 
 const custPending = c => c.status === 'pending';
 const pendingCustody = () => DB.Custodies.filter(custPending);
@@ -2251,18 +2257,19 @@ function myCustodyCard() {
     ${mine.length ? `<div style="margin-top:8px">${mine.map(c => `<div class="small">• ${dateAr(c.date)} — ${money(c.amount)}${custStatusBadge(c)}</div>`).join('')}</div>` : ''}</div>`;
 }
 function custodyBlock() {
-  const emails = [...new Set([...DB.Users.filter(u => u.status === 'approved').map(u => u.email), ...DB.Custodies.map(c => c.holderEmail)])].filter(Boolean);
+  const seen = new Set(), emails = [...DB.Users.filter(u => u.status === 'approved').map(u => u.email), ...DB.Custodies.map(c => c.holderEmail)]
+    .map(e => String(e || '').trim()).filter(e => e && !seen.has(e.toLowerCase()) && seen.add(e.toLowerCase()));
   const t = today();
   const rows = emails.map(e => { const L = custodyLines(DB, e); return { e, L, s: custodySum(L), todayIn: sum(L.filter(l => l.date === t && l.kind === 'استلام عهدة'), 'inn') }; });
   return `${custodyRequestsCard()}<div class="card"><h3>أرصدة العهدة</h3><div class="tbl-wrap"><table>
-    <thead><tr><th>صاحب العهدة</th><th>الرصيد معاه</th><th>استلم النهارده</th><th></th><th>إجمالي اللي استلمه</th><th>تحصيلات</th><th>صرف</th><th>اتردت للشركة</th></tr></thead>
+    <thead><tr><th>صاحب العهدة</th><th>الرصيد معاه</th><th>استلم النهارده</th><th></th><th>إجمالي اللي استلمه</th><th>تحصيلات</th><th>استلم من زميل</th><th>صرف</th><th>سلّم لزميل</th><th>اتردت للشركة</th></tr></thead>
     <tbody>${rows.map(({ e, s, todayIn }) => `<tr><td><b>${esc(holderName(e))}</b><div class="small muted">${esc(e)}</div></td>
       <td class="num ${s.bal < 0 ? 'bad' : 'good'}"><b>${money(s.bal, false)}</b>${s.bal < 0 ? '<div class="small bad">صرف أكتر من عهدته (ليه)</div>' : ''}</td>
       <td class="num">${todayIn ? money(todayIn, false) : '<span class="badge a">لسه</span>'}</td>
       <td class="row-actions"><button class="link" onclick="openForm('custody', null, { holderEmail: '${esc(e)}' })">+ عهدة</button><button class="link gray" onclick="openStatement('${esc(e)}')">كشف</button></td>
-      <td class="num">${money(s.received, false)}</td><td class="num">${money(s.collected, false)}</td><td class="num bad">${money(s.spent, false)}</td><td class="num">${money(s.returned, false)}</td></tr>`).join('')}</tbody>
+      <td class="num">${money(s.received, false)}</td><td class="num">${money(s.collected, false)}</td><td class="num">${money(s.fromMate, false)}</td><td class="num bad">${money(s.spent, false)}</td><td class="num">${money(s.toMate, false)}</td><td class="num">${money(s.returned, false)}</td></tr>`).join('')}</tbody>
   </table>${rows.length ? '' : '<div class="empty">وافق على مستخدمين الأول من تبويب المستخدمين</div>'}</div>
-  <p class="small muted">الرصيد = اللي استلمه من الشركة + تحصيلات المشتريات − اللي صرفه «من عهدته» − اللي اتردت للشركة (بعد موافقتك).</p></div>`;
+  <p class="small muted">الرصيد = اللي استلمه من الشركة + التحصيلات + اللي استلمه من زميل − اللي صرفه «من عهدته» − اللي سلّمه لزميل − اللي اتردت للشركة (بعد موافقتك).</p></div>`;
 }
 function statementHTML(L, limit) {
   const s = custodySum(L);
@@ -3660,6 +3667,12 @@ function demoMe(db) {
     sections: String(u.sections || '').split(',').filter(Boolean), projects: String(u.projects || '').split(',').filter(Boolean),
     custodyTo: db.Users.filter(x => x.status === 'approved' && ct.includes(x.email) && x.email !== u.email).map(x => ({ email: x.email, name: x.name, role: x.role })) };
 }
+/** المدير يقدر يعدّل/يحذف/يراجع سجل لو القسم من أقسامه والسجل على مشروع مسموح له (نفس شرط السيرفر) */
+function mgrCanTouch(db, me, sheet, id) {
+  if (!me.isManager || !me.sections.includes(sheet)) return false;
+  const r = (db[sheet] || []).find(x => x.id === id); if (!r) return false;
+  return !r.projectId || me.projects.includes('*') || me.projects.includes(r.projectId);
+}
 /** نفس فلترة السيرفر بالظبط */
 function demoGetAll() {
   const db = demoDB(), me = demoMe(db);
@@ -3674,7 +3687,9 @@ function demoGetAll() {
   SHARED_SHEETS.forEach(sh => { if (can(sh)) data[sh] = db[sh].filter(r => !r.projectId || ok(r.projectId)); });
   if (me.sections.includes('Custodies')) data.Users = db.Users.filter(u => u.status === 'approved').map(u => ({ id: u.id, email: u.email, name: u.name, role: u.role, status: u.status }));
   me.custody = custodyLines(db, me.email);
-  data.EditRequests = db.EditRequests.filter(q => q.createdBy === me.email);
+  data.EditRequests = db.EditRequests.filter(q => q.createdBy === me.email || (me.isManager && mgrCanTouch(db, me, q.sheet, q.recordId)));
+  if (me.isManager) data.Users = db.Users.filter(u => u.status === 'approved').map(u => ({ id: u.id, email: u.email, name: u.name, role: u.role, status: u.status }));
+  if (me.isManager) data.EditRequests.forEach(q => { const r = (db[q.sheet] || []).find(x => x.id === q.recordId); if (r && !data[q.sheet].some(x => x.id === r.id)) data[q.sheet].push(r); });
   data.Custodies = db.Custodies.filter(c => c.holderEmail === me.email || c.createdBy === me.email);
   data.PaymentReports = (db.PaymentReports || []).filter(r => r.source === 'staff' && r.collectedBy === me.email);
   data.CustodyTransfers = (db.CustodyTransfers || []).filter(t => t.fromEmail === me.email || t.toEmail === me.email);
@@ -3955,7 +3970,13 @@ function demoPost(b) {
     const c = db.Custodies.find(x => x.id === b.id); if (!c || c.status !== 'pending') throw new Error('الطلب ده اتراجع قبل كده');
     c.status = b.decision; c.reviewedAt = now; lsSet('demoDB4', db); return JSON.parse(JSON.stringify(c));
   }
-  if (!me.isOwner) {
+  if (!me.isOwner && me.isManager && (b.action === 'update' || b.action === 'delete')) {
+    if (!mgrCanTouch(db, me, b.sheet, b.id)) throw new Error('مش مسموح لك تعدّل السجل ده');
+    if (b.action === 'update' && b.data.paidFrom && b.data.paidFrom !== me.email && b.data.paidFrom !== db[b.sheet].find(r => r.id === b.id).paidFrom) throw new Error('تقدر تصرف من عهدتك بس');
+  } else if (!me.isOwner && me.isManager && b.action === 'reviewEdit') {
+    const q = db.EditRequests.find(x => x.id === b.id);
+    if (!q || q.createdBy === me.email || !mgrCanTouch(db, me, q.sheet, q.recordId)) throw new Error('مش مسموح لك تراجع الطلب ده');
+  } else if (!me.isOwner) {
     if (b.action !== 'add') throw new Error('الإجراء ده لصاحب الشركة بس');
     const can = me.sections.includes(b.sheet) || (b.sheet === 'MixDesigns' && me.sections.includes('MaterialsGuide'));
     if (!can && !(b.sheet === 'Labor' && b.data.concreteId && me.sections.includes('Concrete'))) throw new Error('مش مسموح لك تسجّل في القسم ده');
@@ -4005,7 +4026,7 @@ function demoPost(b) {
       if (q.type === 'delete') { db[q.sheet] = db[q.sheet].filter(r => r.id !== q.recordId); deleted = true; }
       else { const j = db[q.sheet].findIndex(r => r.id === q.recordId); record = db[q.sheet][j] = { ...db[q.sheet][j], ...JSON.parse(q.changes), updatedAt: now }; }
     }
-    const request = db.EditRequests[i] = { ...q, status: b.decision === 'approve' ? 'approved' : 'rejected', reviewNote: b.note, reviewedAt: now };
+    const request = db.EditRequests[i] = { ...q, status: b.decision === 'approve' ? 'approved' : 'rejected', reviewNote: b.note, reviewedAt: now, reviewedBy: me.email, reviewedByName: me.isOwner ? 'صاحب الشركة' : me.name };
     out = { request, sheet: q.sheet, recordId: q.recordId, record, deleted };
   }
   else if (b.action === 'setUser') {
