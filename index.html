@@ -525,7 +525,7 @@ async function saveRecord(sheet, data, id, quiet) {
     const rec = await apiPost(id ? { action: 'update', sheet, id, data } : { action: 'add', sheet, data });
     if (rec && rec.__report) {   // دفعة سجلها موظف: بتتبعت لصاحب الشركة يأكدها، وبتدخل عهدة الموظف مش الخزنة
       (DB.PaymentReports = DB.PaymentReports || []).push(rec.__report);
-      if (!quiet) alert('اتبعتت لصاحب الشركة يأكدها ✓\nالفلوس دي هتدخل عهدتك بعد التأكيد — وبعدين سلّمها للخزنة أو للمدير.');
+      if (!quiet) alert('اتبعتت لصاحب الشركة يأكدها ✓\nالفلوس دي هتدخل عهدتك بعد التأكيد — وبعدين ' + (canSafe() ? 'سلّمها للخزنة أو للمدير.' : 'سلّمها للزميل اللي محدد لك.'));
       return rec.__report;
     }
     if (id) DB[sheet] = DB[sheet].map(r => r.id === id ? rec : r); else DB[sheet].push(rec);
@@ -816,7 +816,7 @@ const SECTIONS = {
       { k: 'invoiceNo', label: 'فاتورة' },
       { k: 'approval', label: 'الموافقة', fmt: r => r.approval === 'pending' ? '<span class="badge r">مستنية موافقتك</span>' : `<span class="badge g">معتمدة</span>${r.claimSentAt ? '<div class="small muted">اتبعتت مطالبة</div>' : ''}` },
       { k: 'status', label: 'التحصيل', fmt: r => r.status === 'collected'
-          ? `<span class="badge g">اتحصّل ${money(n(r.collectedAmount) || r.cost, false)}</span><div class="small muted">${dateAr(r.collectedDate)}${r.collectedFrom ? ' — من ' + esc(r.collectedFrom) : ''}<br>استلمها: ${esc(r.collectedBy ? holderName(r.collectedBy) + ' (عهدة)' : 'الخزينة')}</div>`
+          ? `<span class="badge g">اتحصّل ${money(n(r.collectedAmount) || r.cost, false)}</span><div class="small muted">${dateAr(r.collectedDate)}${r.collectedFrom ? ' — من ' + esc(r.collectedFrom) : ''}<br>استلمها: ${esc(r.collectedBy ? holderName(r.collectedBy) + ' (عهدة)' : safeTxt('الخزينة'))}</div>`
           : `<span class="badge a">لم تُحصّل بعد</span>` }
     ],
     extraActions: r => r.approval === 'pending'
@@ -1126,9 +1126,11 @@ const SECTIONS = {
 
   custody: {
     sheet: 'Custodies', title: 'العهدة', addFn: () => isOwner() ? 'حركة عهدة جديدة' : 'سلّمت فلوس لخزنة الشركة',
+    get noAdd() { return !canSafe(); },   // اللي مش مسموح له بالخزنة مايظهرلوش زرار التسليم للخزنة
     subFn: () => isOwner()
       ? 'العهدة = فلوس الشركة اللي في إيد المهندس أو المشرف أو المحاسب. «فلوس استلمها من الشركة» بتزوّد اللي معاه، وكل مصروف «اتدفع من عهدته» بيتخصم منها، و«فلوس اتردت للشركة» بتنزّلها. لما حد يسلّم فلوس للخزنة بيبعتلك طلب وماتتحسبش غير لما توافق.'
-      : 'العهدة = فلوس الشركة اللي في إيدك. لما تسلّم فلوس لخزنة الشركة اضغط «سلّمت فلوس لخزنة الشركة» — بيروح طلب لصاحب الشركة وماتتخصمش من عهدتك غير بعد موافقته.',
+      : canSafe() ? 'العهدة = فلوس الشركة اللي في إيدك. لما تسلّم فلوس لخزنة الشركة اضغط «سلّمت فلوس لخزنة الشركة» — بيروح طلب لصاحب الشركة وماتتخصمش من عهدتك غير بعد موافقته.'
+      : 'العهدة = فلوس الشركة اللي في إيدك. لما تسلّم فلوس لزميل اضغط «سلّمت فلوس لزميل» من الصفحة الرئيسية — وماتتخصمش من عهدتك غير لما الزميل يوافق.',
     noProjectReq: true,
     fields: [F.date(),
       { k: 'holderEmail', label: 'صاحب العهدة', type: 'select', optionsFn: () => paidFromOptions(true), required: true, show: () => isOwner() },
@@ -2119,7 +2121,7 @@ function homeView() {
     ${myCollectionsCard()}
     ${collectClaimCard()}
     ${ME.custody ? `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">عهدتي</h3><span>${ME.safeAccess ? `<button class="btn sm" onclick="openForm('custody')">💵 سلّمت فلوس لخزنة الشركة</button>` : ''}${(ME.custodyTo || []).length ? ' <button class="btn sm" onclick="openTransfer()">🤝 سلّمت فلوس لزميل</button>' : ''}${ME.custody.length > 8 ? ' <button class="link" onclick="openMyStatement()">الكشف كامل ←</button>' : ''}</span></div>
-      ${DB.Custodies.filter(c => c.holderEmail === ME.email && custPending(c)).map(c => `<div class="alert a small" style="margin-top:8px">${dateAr(c.date)} — سلّمت ${money(c.amount)} لـ ${esc(c.source || 'خزنة الشركة')} — مستني موافقة صاحب الشركة</div>`).join('')}
+      ${DB.Custodies.filter(c => c.holderEmail === ME.email && custPending(c)).map(c => `<div class="alert a small" style="margin-top:8px">${dateAr(c.date)} — سلّمت ${money(c.amount)} لـ ${esc(safeTxt(c.source) || 'خزنة الشركة')} — مستني موافقة صاحب الشركة</div>`).join('')}
       ${transfersHTML()}
       <div style="margin-top:10px">${statementHTML(ME.custody, 8)}</div></div>` : ''}
     <div class="card"><h3>المشاريع المسموح لك</h3>
@@ -2944,7 +2946,7 @@ function openReportCollection(id) {
       <label class="f"><span>طريقة الدفع</span><select id="rc-method">${opts(PAYMENT_METHODS, 'كاش')}</select></label>
       <label class="f full"><span>ملاحظة</span><input id="rc-note" placeholder="مثال: استلمتها من ابن العميل"></label>
       <div id="rc-err" class="full"></div></div>
-      <p class="small muted">المبلغ هيدخل عهدتك بعد تأكيد صاحب الشركة، وبعدين سلّمه للخزنة من «سلّمت فلوس لخزنة الشركة».</p>
+      <p class="small muted">المبلغ هيدخل عهدتك بعد تأكيد صاحب الشركة، وبعدين ${canSafe() ? 'سلّمه للخزنة من «سلّمت فلوس لخزنة الشركة»' : 'سلّمه للزميل اللي محدد لك من «سلّمت فلوس لزميل»'}.</p>
       <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" onclick="submitReportCollection('${id}')">إرسال</button><button class="btn sec" onclick="$('#modal-root').innerHTML=''">إلغاء</button></div></div></div></div>`;
 }
 async function submitReportCollection(id) {
@@ -3227,7 +3229,7 @@ async function lookupClaim() {
         <label class="f full"><span>استلمتها من مين</span><input id="cc-payer" value="${esc(c.client || '')}"></label>
         <label class="f full"><span>ملاحظة</span><input id="cc-n"></label>
         <div id="cc-err" class="full"></div>
-        <p class="full small muted">${isOwner() ? 'هتتسجل في حساب العميل على طول.' : 'هتتبعت لصاحب الشركة يأكدها، وبعد التأكيد المبلغ بيدخل عهدتك — وبعدين سلّمه للخزنة.'} العميل ممكن يدفع جزء من المشتريات أو جزء من الشغل — اكتب كل جزء في خانته.</p>
+        <p class="full small muted">${isOwner() ? 'هتتسجل في حساب العميل على طول.' : 'هتتبعت لصاحب الشركة يأكدها، وبعد التأكيد المبلغ بيدخل عهدتك — وبعدين ' + (canSafe() ? 'سلّمه للخزنة.' : 'سلّمه للزميل اللي محدد لك.')} العميل ممكن يدفع جزء من المشتريات أو جزء من الشغل — اكتب كل جزء في خانته.</p>
         <div class="full" style="display:flex;justify-content:flex-end;gap:8px"><button class="btn sec" onclick="$('#modal-root').innerHTML=''">إلغاء</button><button class="btn" id="cc-go" onclick="submitCollectClaim()">✓ استلمت الفلوس</button></div></div>`}`;
   } catch (e) { $('#cc-body').innerHTML = `<div class="err">${esc(e.message)}</div>`; }
 }
