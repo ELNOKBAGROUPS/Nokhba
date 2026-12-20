@@ -358,6 +358,12 @@ const isOwner = () => !!(ME && ME.isOwner);
 /** المدير: بيعدّل ويحذف على طول، وبيراجع طلبات تعديل الموظفين مع صاحب الشركة */
 const isMgr = () => !!(ME && !ME.isOwner && ME.isManager);
 const canReview = () => isOwner() || isMgr();
+/** خزنة الشركة بتظهر لصاحب الشركة واللي متعلّم عنده «تظهر عنده خزنة الشركة» بس */
+const canSafe = () => !!(ME && (ME.isOwner || ME.safeAccess));
+/** للي مش مسموح له: أي ذكر للخزنة في بياناته بيظهر «الشركة» */
+const safeTxt = t => canSafe() ? t : String(t ?? '').replace(/خزينة الشركة|خزنة الشركة|الخزينة|الخزنة/g, 'الشركة');
+/** اختيار «خزينة الشركة» في «اتدفع من» و«الفلوس مع مين»: بيظهر للمسموح له بس — وفي تعديل سجل كان من غير عهدة بيظهر «من غير عهدة» عشان مايتغيرش */
+const safeBlank = k => canSafe() ? 'خزينة الشركة' : (FORM && FORM.recId && FORM.rec0 && !FORM.rec0[k]) ? 'من غير عهدة' : undefined;
 const ROLES = ['مهندس', 'مشرف', 'محاسب', 'مدير'];
 const ENTRY_SHEETS = ['DailyReports', 'Labor', 'Concrete', 'MaterialsGuide', 'MixDesigns', 'DailyExpenses', 'ToolsAndWood', 'ClientPurchases', 'ClientPayments', 'FixedExpenses', 'Custodies', 'Contacts', 'Rentals'];
 const SHARED_SHEETS = ['Contacts', 'MixDesigns'];
@@ -648,7 +654,7 @@ const F = {
   paid: (key = 'paid', label = 'المدفوع (وصله)', show) => ({ k: key, label, type: 'number', show, paidField: true,
     hint: 'سيبه فاضي لو اتدفع بالكامل — اكتب 0 لو لسه ما خدش حاجة' }),
   // «اتدفع من»: خزينة الشركة (فاضي) أو عهدة شخص — الموظف بيصرف من عهدته
-  paidFrom: show => ({ k: 'paidFrom', label: 'اتدفع من', type: 'select', optionsFn: () => paidFromOptions(), blank: 'خزينة الشركة',
+  paidFrom: show => ({ k: 'paidFrom', label: 'اتدفع من', type: 'select', optionsFn: () => paidFromOptions(), get blank() { return safeBlank('paidFrom'); },
     def: () => isOwner() ? '' : ME.email, show: v => (!show || show(v)) && Object.keys(paidFromOptions()).length > 0 }),
   due: show => ({ k: 'dueDate', label: 'موعد سداد الباقي (للتنبيه)', type: 'date', show }),
   stage: () => ({ k: 'stageId', label: 'المرحلة / العملية', type: 'stage', show: v => !!v.projectId, hint: 'مثال: سقف الدور الأرضي — لحساب تكلفة كل مرحلة' })
@@ -1089,7 +1095,7 @@ const SECTIONS = {
       { k: 'holderEmail', label: 'صاحب العهدة', type: 'select', optionsFn: () => paidFromOptions(true), required: true, show: () => isOwner() },
       { k: 'type', label: 'نوع الحركة', type: 'select', options: { 'استلام': 'فلوس استلمها من الشركة', 'رد': 'فلوس اتردت للشركة (اتسلمت لخزنة الشركة)' }, def: 'استلام', required: true, redraw: true, show: () => isOwner() },
       { k: 'amount', label: 'المبلغ', type: 'number', required: true },
-      { k: 'source', labelFn: v => !isOwner() || v.type === 'رد' ? 'اتسلمت لـ' : 'اتسلمت له من', label: 'من / إلى', def: 'خزنة الشركة' },
+      { k: 'source', labelFn: v => !isOwner() || v.type === 'رد' ? 'اتسلمت لـ' : 'اتسلمت له من', label: 'من / إلى', def: () => canSafe() ? 'خزنة الشركة' : '' },
       { ...F.project(false, 'عام (مش مرتبطة بمشروع)'), show: () => isOwner() },
       F.notes()],
     columns: [
@@ -1098,7 +1104,7 @@ const SECTIONS = {
       { k: 'type', label: 'الحركة', fmt: r => `<span class="badge ${r.type === 'رد' ? 'r' : 'g'}">${r.type === 'رد' ? 'اتردت للشركة' : 'استلمها من الشركة'}</span>${custStatusBadge(r)}` },
       { k: 'amount', label: 'المبلغ', money: true },
       { k: 'projectId', label: 'المشروع', fmt: r => r.projectId ? esc(projName(r.projectId)) : '<span class="muted small">عام</span>' },
-      { k: 'source', label: 'من', cls: 'small' }
+      { k: 'source', label: 'من', cls: 'small', fmt: r => esc(safeTxt(r.source)) }
     ],
     noProjectFilter: false,
     beforeSave: v => { if (!isOwner()) { v.holderEmail = ME.email; v.type = 'رد'; v.projectId = ''; } v.holderName = holderName(v.holderEmail); return v; },
@@ -1396,7 +1402,7 @@ SECTIONS.rentout = {
     { k: 'rate', labelFn: v => `سعر ال${v.rentUnit || 'يوم'} للقطعة`, label: 'السعر', type: 'number', required: true, section: 'الحساب' },
     { k: 'total', label: 'إجمالي الإيجار', type: 'number', calc: v => r2(n(v.qty) * n(v.rate) * (rentPeriodsOf(v) || 1)) },
     { k: 'received', label: 'استلمنا منه كام', type: 'number' },
-    { k: 'receivedBy', label: 'الفلوس مع مين', type: 'select', optionsFn: () => paidFromOptions(), blank: 'خزينة الشركة', show: v => n(v.received) > 0 },
+    { k: 'receivedBy', label: 'الفلوس مع مين', type: 'select', optionsFn: () => paidFromOptions(), get blank() { return safeBlank('receivedBy'); }, show: v => n(v.received) > 0 },
     F.due(),
     F.notes()],
   validate: v => {
@@ -1565,6 +1571,7 @@ function openForm(id, recId, preset) {
   }
   const rec = recId ? DB[S.sheet].find(r => r.id === recId) : null;
   const values = {};
+  FORM = { id, recId, values, request, rec0: rec };   // مؤقتاً عشان الاختيارات اللي بتعتمد على السجل (زي «من غير عهدة»)
   S.fields.forEach(fd => {
     values[fd.k] = rec ? rec[fd.k] : (preset && preset[fd.k] !== undefined) ? preset[fd.k] : typeof fd.def === 'function' ? fd.def() : (fd.def ?? '');
   });
@@ -1580,7 +1587,7 @@ function openForm(id, recId, preset) {
       const list = fd.options; values[fd.k] = Array.isArray(list) ? list[0] : Object.keys(list)[0];
     }
   });
-  FORM = { id, recId, values, request };
+  FORM = { id, recId, values, request, rec0: rec };
   drawForm();
 }
 
@@ -1594,7 +1601,7 @@ function fieldHTML(fd, v) {
   switch (fd.type) {
     case 'select': {
       const list = fd.optionsFn ? fd.optionsFn(v) : fd.options;
-      input = `<select ${on.replace('oninput', 'data-x')}>${opts(list, val, fd.blank ?? (fd.required ? undefined : '—'))}</select>`; break;
+      input = `<select ${on.replace('oninput', 'data-x')}>${opts(list, val, fd.blank ?? (fd.required || fd.k === 'paidFrom' || fd.k === 'receivedBy' ? undefined : '—'))}</select>`; break;
     }
     case 'location':
       input = `<select onchange="formSet('${fd.k}',this.value,true)"><option value="">${STORE}</option>${activeProjects().map(p => `<option value="${p.id}" ${p.id === val ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`; break;
@@ -2279,7 +2286,7 @@ function statementHTML(L, limit) {
       <div class="kpi"><div class="l">استلم + تحصيلات</div><div class="v num">${money(s.inn)}</div></div>
       <div class="kpi"><div class="l">صرف + رد</div><div class="v num bad">${money(s.out)}</div></div></div>
     <div class="tbl-wrap"><table><thead><tr><th>التاريخ</th><th>الحركة</th><th>البيان</th><th>داخل</th><th>خارج</th><th>الرصيد</th></tr></thead><tbody>
-      ${rows.map(l => `<tr><td>${dateAr(l.date)}</td><td><span class="badge ${l.inn ? 'g' : 'r'}">${esc(({ 'استلام عهدة': 'استلمها من الشركة', 'رد عهدة': 'اتردت للشركة' })[l.kind] || l.kind)}</span></td><td class="small">${esc(l.desc)}</td>
+      ${rows.map(l => `<tr><td>${dateAr(l.date)}</td><td><span class="badge ${l.inn ? 'g' : 'r'}">${esc(({ 'استلام عهدة': 'استلمها من الشركة', 'رد عهدة': 'اتردت للشركة' })[l.kind] || l.kind)}</span></td><td class="small">${esc(safeTxt(l.desc))}</td>
         <td class="num good">${l.inn ? money(l.inn, false) : ''}</td><td class="num bad">${l.out ? money(l.out, false) : ''}</td><td class="num"><b>${money(l.bal, false)}</b></td></tr>`).join('')}
     </tbody></table>${L.length ? '' : '<div class="empty">مفيش حركات</div>'}</div>`;
 }
@@ -3983,6 +3990,7 @@ function demoPost(b) {
     const shared = SHARED_SHEETS.includes(b.sheet);
     if ((!shared || b.data.projectId) && (!b.data.projectId || !(me.projects.includes('*') || me.projects.includes(b.data.projectId)))) throw new Error('مش مسموح لك تسجّل على المشروع ده');
     if (b.data.paidFrom && b.data.paidFrom !== me.email) throw new Error('تقدر تصرف من عهدتك بس');
+    if (!me.safeAccess && 'paidFrom' in b.data && !b.data.paidFrom) b.data.paidFrom = me.email;   // مش مسموح له بالخزنة
   }
   let out;
   if (b.action === 'setup') return { ok: true, version: 'تجريبي' };
