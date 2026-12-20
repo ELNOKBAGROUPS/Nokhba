@@ -245,7 +245,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--line);background:#fafaf7}
  * ============================================================ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbxD6a8kvXkwiAVIIw-bLjjna5-B4mlFgqWgAepS9cwG8PRtumLAPG9iumpFIlqhjAo3/exec';                 // مثال: https://script.google.com/macros/s/AKfycb.../exec
 const COMPANY_NAME = 'مجموعة النخبة';
-const APP_VERSION = '3.7';          // رقم نسخة الموقع — بيزيد مع كل تحديث
+const APP_VERSION = '3.8';          // رقم نسخة الموقع — بيزيد مع كل تحديث
 const GITHUB_REPO = 'ELNOKBAGROUPS/Nokhba';   // المستودع اللي الموقع مرفوع عليه (للتحديث من جوه الموقع)
 const COMPANY_SUB = 'للمقاولات والتصميمات المعمارية والإنشائية';
 const COMPANY_EN = 'MK Construction Group';
@@ -259,7 +259,7 @@ const CURRENCY = 'ج.م';
 /* ============================================================
  *  القوائم الثابتة
  * ============================================================ */
-const SHEET_NAMES = ['Claims','PaymentReports','Rentals','CollectionTasks','Contacts','MixDesigns','DailyReports','Custodies','EditRequests','Users','Recurring','Payouts','Stages','Projects','ClientPayments','ClientPurchases','MaterialsGuide','Labor','Concrete','DailyExpenses','FixedExpenses','ToolsAndWood'];
+const SHEET_NAMES = ['CustodyTransfers','Claims','PaymentReports','Rentals','CollectionTasks','Contacts','MixDesigns','DailyReports','Custodies','EditRequests','Users','Recurring','Payouts','Stages','Projects','ClientPayments','ClientPurchases','MaterialsGuide','Labor','Concrete','DailyExpenses','FixedExpenses','ToolsAndWood'];
 
 const CONTRACT_TYPES = {
   floor_lump: 'مقطوعية للدور (سقف وأعمدة)',
@@ -354,7 +354,7 @@ let CURRENT = 'dashboard';
 let ME = null;                       // المستخدم الحالي وصلاحياته (من السيرفر)
 let ID_TOKEN = (() => { try { return localStorage.getItem('sess') || ''; } catch { return ''; } })();   // جلسة الدخول (اسم مستخدم + كلمة مرور)
 const isOwner = () => !!(ME && ME.isOwner);
-const ROLES = ['مهندس', 'مشرف', 'محاسب'];
+const ROLES = ['مهندس', 'مشرف', 'محاسب', 'مدير'];
 const ENTRY_SHEETS = ['DailyReports', 'Labor', 'Concrete', 'MaterialsGuide', 'MixDesigns', 'DailyExpenses', 'ToolsAndWood', 'ClientPurchases', 'ClientPayments', 'FixedExpenses', 'Custodies', 'Contacts', 'Rentals'];
 const SHARED_SHEETS = ['Contacts', 'MixDesigns'];
 const canSheet = sh => isOwner() || (ME && (ME.sections.includes(sh) || (sh === 'MixDesigns' && ME.sections.includes('MaterialsGuide'))));
@@ -363,7 +363,8 @@ const SHEET_LABEL = { Rentals: 'عدة بنأجّرها لحد', Contacts: 'دل
 const ROLE_SECTIONS = {
   'مهندس': ['DailyReports', 'Labor', 'Concrete', 'MaterialsGuide', 'MixDesigns', 'DailyExpenses', 'Contacts'],
   'مشرف': ['DailyReports', 'Labor', 'Concrete', 'MaterialsGuide', 'DailyExpenses', 'ToolsAndWood', 'Contacts'],
-  'محاسب': ['Labor', 'DailyExpenses', 'ClientPurchases', 'ClientPayments', 'FixedExpenses', 'ToolsAndWood', 'Custodies']
+  'محاسب': ['Labor', 'DailyExpenses', 'ClientPurchases', 'ClientPayments', 'FixedExpenses', 'ToolsAndWood', 'Custodies'],
+  'مدير': ['DailyReports', 'Labor', 'Concrete', 'MaterialsGuide', 'MixDesigns', 'DailyExpenses', 'ToolsAndWood', 'ClientPurchases', 'ClientPayments', 'FixedExpenses', 'Contacts', 'Rentals']
 };
 const USER_STATUS = { pending: 'مستني الموافقة', approved: 'مفعّل', blocked: 'موقوف' };
 const DEMO = !API_URL;
@@ -1415,7 +1416,7 @@ SECTIONS.rentout = {
 };
 
 const TABS = [
-  ['dashboard', 'لوحة التحكم'], ['debts', 'المديونيات والتنبيهات'], ['projects', 'المشاريع والاتفاقات'], ['stages', 'مراحل التنفيذ'], ['reports', 'التقارير اليومية'], ['payments', 'الدفعات والعملاء'], ['payreports', 'إشعارات السداد'], ['claims', 'المستخلصات للعميل'], ['collections', 'تحصيل من العملاء'],
+  ['dashboard', 'لوحة التحكم'], ['debts', 'المديونيات والتنبيهات'], ['projects', 'المشاريع والاتفاقات'], ['stages', 'مراحل التنفيذ'], ['reports', 'التقارير اليومية'], ['payments', 'الدفعات والعملاء'], ['payreports', 'إشعارات السداد'], ['claims', 'المستخلصات للعميل'], ['ctransfers', 'تسليم بين الزملاء'], ['collections', 'تحصيل من العملاء'],
   ['custody', 'العهدة'], ['purchases', 'مشتريات لحساب العميل'], ['materials', 'المون (استرشادي)'], ['mixes', 'خلطات المتر المكعب'], ['contacts', 'دليل الصنايعية والموردين'], ['labor', 'اليوميات والعمالة'],
   ['concrete', 'الصبة'], ['daily', 'النثريات والإعاشة'], ['fixed', 'المصروفات الثابتة'], ['recurring', 'الالتزامات الشهرية'], ['tools', 'المخزن والعدة'], ['stock', 'العدة ومكانها'], ['transfers', 'نقل العدة'], ['maint', 'صيانة العدة'], ['rentin', 'عدة مأجّرة من بره'], ['rentout', 'عدة بنأجّرها لحد']
 ];
@@ -1483,7 +1484,8 @@ function render() {
   const view = !isOwner() && CURRENT === 'dashboard' ? homeView()
     : CURRENT === 'dashboard' ? dashboardView() : CURRENT === 'debts' ? debtsView() : CURRENT === 'users' ? usersView() : CURRENT === 'requests' ? requestsView() : sectionView(CURRENT);
   $('#app').innerHTML = banner + view;
-  const nRem = isOwner() ? reminders().length + pendingUsers().length + pendingRequests().length + pendingCustody().length + DB.CollectionTasks.filter(t => t.status === 'reported').length + stagesAwaitingClaim().length + DB.ClientPurchases.filter(r => r.approval === 'pending').length + DB.PaymentReports.filter(r => r.status === 'pending').length : 0;
+  const nRem = isOwner() ? reminders().length + pendingUsers().length + pendingRequests().length + pendingCustody().length + DB.CollectionTasks.filter(t => t.status === 'reported').length + stagesAwaitingClaim().length + DB.ClientPurchases.filter(r => r.approval === 'pending').length + DB.PaymentReports.filter(r => r.status === 'pending').length + (DB.CustodyTransfers || []).filter(t => t.status === 'pending').length
+    : (DB.CustodyTransfers || []).filter(t => t.status === 'pending' && t.toEmail === ME.email).length;
   $('#bell-n').textContent = nRem || '';
   $('#bell').classList.toggle('hot', nRem > 0);
   afterRender();
@@ -1842,6 +1844,7 @@ function dashboardView() {
   if (lateC.length) alerts.push(['r', `في ${lateC.length} تكليف تحصيل عدّى ميعاده ولسه ما اتحصّلش`, 'collections']);
   if (pendingCustody().length) alerts.unshift(['a', `في ${pendingCustody().length} طلب تسليم فلوس لخزنة الشركة مستني موافقتك (${money(sum(pendingCustody(), 'amount'))})`, 'custody']);
   if (pendingUsers().length) alerts.unshift(['b', `في ${pendingUsers().length} مستخدم جديد مستني موافقتك`, 'users']);
+  recentTransfers().forEach(t => alerts.unshift(['b', `🤝 ${t.fromName} سلّم ${t.toName} ${money(t.amount)}${t.claimNo ? ' — مستخلص رقم ' + t.claimNo : ''} — ${t.status === 'accepted' ? 'استلمها ✓' : t.status === 'rejected' ? 'رفض الاستلام ✕' : 'مستني موافقة ' + t.toName}`, 'ctransfers']));
   const rem = reminders();
   if (rem.length) alerts.unshift(['r', `عندك ${rem.length} تنبيه مستحق (مرتبات / إيجارات / مديونيات) — اضغط للعرض`, 'debts']);
   const owed = sum(openPayables(), 'remaining');
@@ -2005,7 +2008,7 @@ function showPending() {
 
 /* ---------- الرئيسية للموظف: إدخال بس ---------- */
 function homeView() {
-  const mine = ME.sections.flatMap(sh => DB[sh].filter(r => !SHARED_SHEETS.includes(sh) || r.createdBy === ME.email).map(r => ({ sh, r }))).sort((a, b) => String(b.r.createdAt).localeCompare(String(a.r.createdAt))).slice(0, 15);
+  const mine = ME.sections.flatMap(sh => DB[sh].filter(r => ME.isManager ? r.createdBy === ME.email : (!SHARED_SHEETS.includes(sh) || r.createdBy === ME.email)).map(r => ({ sh, r }))).sort((a, b) => String(b.r.createdAt).localeCompare(String(a.r.createdAt))).slice(0, 15);
   const amountOf = (sh, r) => n(sh === 'DailyExpenses' || sh === 'ClientPayments' || sh === 'FixedExpenses' ? r.amount : sh === 'ClientPurchases' ? r.cost : r.total);
   const descOf = (sh, r) => ({ Labor: `${r.trade} ${r.grade}${r.workerName ? ' — ' + r.workerName : ''}`, Concrete: `صبة ${r.element} ${qtyf(r.volume)} م³ — ${r.method}`,
     MaterialsGuide: `${r.movement} ${r.material} ${qtyf(r.qty)} ${r.unit}`, DailyExpenses: r.category, ToolsAndWood: `${r.operation}: ${r.item}`,
@@ -2017,8 +2020,9 @@ function homeView() {
       <div class="quick">${ME.sections.map(sh => `<button class="btn" onclick="go('${SHEET_SECTION[sh]}');openForm('${SHEET_SECTION[sh]}')">+ ${SHEET_LABEL[sh]}</button>`).join('') || '<span class="muted">لسه ما اتحددلكش أقسام</span>'}</div></div>
     ${myCollectionsCard()}
     ${collectClaimCard()}
-    ${ME.custody ? `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">عهدتي</h3><span><button class="btn sm" onclick="openForm('custody')">💵 سلّمت فلوس لخزنة الشركة</button>${ME.custody.length > 8 ? ' <button class="link" onclick="openMyStatement()">الكشف كامل ←</button>' : ''}</span></div>
+    ${ME.custody ? `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">عهدتي</h3><span><button class="btn sm" onclick="openForm('custody')">💵 سلّمت فلوس لخزنة الشركة</button>${(ME.custodyTo || []).length ? ' <button class="btn sm" onclick="openTransfer()">🤝 سلّمت فلوس لزميل</button>' : ''}${ME.custody.length > 8 ? ' <button class="link" onclick="openMyStatement()">الكشف كامل ←</button>' : ''}</span></div>
       ${DB.Custodies.filter(c => c.holderEmail === ME.email && custPending(c)).map(c => `<div class="alert a small" style="margin-top:8px">${dateAr(c.date)} — سلّمت ${money(c.amount)} لـ ${esc(c.source || 'خزنة الشركة')} — مستني موافقة صاحب الشركة</div>`).join('')}
+      ${transfersHTML()}
       <div style="margin-top:10px">${statementHTML(ME.custody, 8)}</div></div>` : ''}
     <div class="card"><h3>المشاريع المسموح لك</h3>
       ${DB.Projects.length ? DB.Projects.map(p => `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)"><span><b>${esc(p.name)}</b>${p.location ? ' <span class="small muted">— ' + esc(p.location) + '</span>' : ''}</span>${progBar(projectProgress(p.id))}</div>`).join('') : '<span class="muted">مفيش مشاريع متحددة لك — كلّم صاحب الشركة</span>'}</div>
@@ -2054,7 +2058,7 @@ function usersView() {
           <button class="link gray" onclick="openUser('${u.id}')">الصلاحيات</button>
           ${u.status === 'approved' ? `<button class="link red" onclick="setUserStatus('${u.id}','blocked')">إيقاف</button>` : u.status === 'blocked' ? `<button class="link" onclick="setUserStatus('${u.id}','approved')">تفعيل</button>` : ''}</td></tr>`).join('')}</tbody>
     </table>${list.length ? '' : '<div class="empty">لسه مفيش مستخدمين — اضغط «+ مستخدم جديد»</div>'}</div></div>
-    <div class="card small muted">صاحب الشركة: <b>${esc(ME.name)}</b> — الوحيد اللي يشوف الحسابات والتقارير، ويعدّل ويمسح. الموظف بيشوف اللي هو سجّله بس، في المشاريع اللي انت محددها له.</div>`;
+    <div class="card small muted">صاحب الشركة: <b>${esc(ME.name)}</b> — الوحيد اللي يشوف الحسابات والتقارير، ويعدّل ويمسح. الموظف بيشوف اللي هو سجّله بس، في المشاريع اللي انت محددها له. <b>المدير</b> بيشوف كل تسجيلات الأقسام والمشاريع اللي محددها له (من غير المديونيات وحسابات الشركة)، وبيستلم فلوس من الزملاء ويسلّمها للخزنة.</div>`;
 }
 function openUser(id, approving) {
   const u = DB.Users.find(x => x.id === id);
@@ -2062,6 +2066,7 @@ function openUser(id, approving) {
   const projs = String(u.projects || '').split(',').filter(Boolean);
   const role = u.role || 'مهندس';
   const useSecs = secs.length ? secs : ROLE_SECTIONS[role];
+  const CT_SEL = String(u.custodyTo || '').split(',').filter(Boolean), SELF = u.email;
   $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this)$('#modal-root').innerHTML=''">
     <div class="modal"><div class="mh"><h3>${approving ? 'موافقة على' : 'صلاحيات'} ${esc(u.name)}</h3><button class="link gray" onclick="$('#modal-root').innerHTML=''">✕</button></div>
     <div class="mb"><div class="form">
@@ -2072,6 +2077,7 @@ function openUser(id, approving) {
       <label class="f full"><span>الحالة</span><select id="u-status">${opts(USER_STATUS, approving ? 'approved' : u.status)}</select></label>
       <div class="full"><span class="small muted">الأقسام اللي يقدر يسجّل فيها</span>
         <div class="checks" id="u-secs">${ENTRY_SHEETS.map(sh => `<label><input type="checkbox" value="${sh}" ${useSecs.includes(sh) ? 'checked' : ''}> ${SHEET_LABEL[sh]}</label>`).join('')}</div></div>
+${custodyToField(CT_SEL, SELF)}
       <div class="full"><span class="small muted">المشاريع المسموح له يسجّل عليها</span>
         <div class="checks"><label><input type="checkbox" id="u-all" ${projs.includes('*') ? 'checked' : ''} onchange="document.querySelectorAll('#u-projs input').forEach(i=>i.disabled=this.checked)"> <b>كل المشاريع</b></label></div>
         <div class="checks" id="u-projs">${activeProjects().map(p => `<label><input type="checkbox" value="${p.id}" ${projs.includes(p.id) ? 'checked' : ''} ${projs.includes('*') ? 'disabled' : ''}> ${esc(p.name)}</label>`).join('')}</div></div>
@@ -2081,7 +2087,7 @@ function openUser(id, approving) {
     </div></div></div></div>`;
 }
 function openNewUser() {
-  const role = 'مهندس';
+  const role = 'مهندس', CT_SEL = [], SELF = '';
   $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this)$('#modal-root').innerHTML=''">
     <div class="modal"><div class="mh"><h3>+ مستخدم جديد</h3><button class="link gray" onclick="$('#modal-root').innerHTML=''">✕</button></div>
     <div class="mb"><div class="form">
@@ -2091,6 +2097,7 @@ function openNewUser() {
       <label class="f"><span>كلمة المرور * (6 على الأقل)</span><input id="u-pass" type="text" autocomplete="off" dir="ltr"></label>
       <div class="full"><span class="small muted">الأقسام اللي يقدر يسجّل فيها</span>
         <div class="checks" id="u-secs">${ENTRY_SHEETS.map(sh => `<label><input type="checkbox" value="${sh}" ${ROLE_SECTIONS[role].includes(sh) ? 'checked' : ''}> ${SHEET_LABEL[sh]}</label>`).join('')}</div></div>
+${custodyToField(CT_SEL, SELF)}
       <div class="full"><span class="small muted">المشاريع المسموح له يسجّل عليها</span>
         <div class="checks"><label><input type="checkbox" id="u-all" onchange="document.querySelectorAll('#u-projs input').forEach(i=>i.disabled=this.checked)"> <b>كل المشاريع</b></label></div>
         <div class="checks" id="u-projs">${activeProjects().map(p => `<label><input type="checkbox" value="${p.id}"> ${esc(p.name)}</label>`).join('')}</div></div>
@@ -2099,10 +2106,17 @@ function openNewUser() {
         <button class="btn sec" onclick="$('#modal-root').innerHTML=''">إلغاء</button><button class="btn" onclick="saveNewUser()">إنشاء الحساب</button></div>
     </div></div></div></div>`;
 }
+function custodyToField(sel, self) {
+  const L = DB.Users.filter(u => u.status === 'approved' && u.email !== self);
+  return `<div class="full"><span class="small muted">يقدر يسلّم فلوس ويسجّل مصروفات من عهدة مين (غير عهدته)</span>
+    <div class="checks" id="u-ct">${L.map(u => `<label><input type="checkbox" value="${esc(u.email)}" ${sel.includes(u.email) ? 'checked' : ''}> ${esc(u.name)}${u.role ? ' — ' + esc(u.role) : ''}</label>`).join('') || '<span class="small muted">مفيش مستخدمين تانيين لسه</span>'}</div>
+    <em class="small muted">مثلاً المهندس يسلّم فلوس المستخلص للمدير أو المحاسب — والمستلم لازم يوافق</em></div>`;
+}
+const ctVals = () => [...document.querySelectorAll('#u-ct input:checked')].map(i => i.value);
 async function saveNewUser() {
   const d = { name: $('#u-name').value.trim(), role: $('#u-role').value, username: $('#u-user').value.trim().toLowerCase(), password: $('#u-pass').value.trim(),
     sections: [...document.querySelectorAll('#u-secs input:checked')].map(i => i.value),
-    projects: $('#u-all').checked ? ['*'] : [...document.querySelectorAll('#u-projs input:checked')].map(i => i.value) };
+    projects: $('#u-all').checked ? ['*'] : [...document.querySelectorAll('#u-projs input:checked')].map(i => i.value), custodyTo: ctVals() };
   const err = !d.name ? 'اكتب الاسم' : !/^[a-z0-9._-]{3,30}$/.test(d.username) ? 'اسم المستخدم من 3 لـ 30 حرف إنجليزي أو أرقام من غير مسافات' : d.password.length < 6 ? 'كلمة المرور لازم 6 حروف أو أرقام على الأقل'
     : !d.sections.length ? 'اختار قسم واحد على الأقل' : !d.projects.length ? 'اختار مشروع واحد على الأقل (أو كل المشاريع)' : '';
   if (err) { $('#form-err').innerHTML = `<div class="err">${esc(err)}</div>`; return; }
@@ -2128,7 +2142,7 @@ async function saveUser(id) {
   try {
     const pass = $('#u-pass') ? $('#u-pass').value.trim() : '';
     if (pass && pass.length < 6) throw new Error('كلمة المرور لازم 6 حروف أو أرقام على الأقل');
-    const rec = await apiPost({ action: 'setUser', id, data: { name: $('#u-name').value, role: $('#u-role').value, status, sections, projects, ...(pass ? { password: pass } : {}) } });
+    const rec = await apiPost({ action: 'setUser', id, data: { name: $('#u-name').value, role: $('#u-role').value, status, sections, projects, custodyTo: ctVals(), ...(pass ? { password: pass } : {}) } });
     DB.Users = DB.Users.map(u => u.id === id ? rec : u);
     $('#modal-root').innerHTML = ''; toast('تم حفظ الصلاحيات'); render();
   } catch (e) { $('#form-err').innerHTML = `<div class="err">${esc(e.message)}</div>`; } finally { busy(false); }
@@ -2148,7 +2162,7 @@ async function setUserStatus(id, status) {
 /** أصحاب العهد = المستخدمين المفعّلين (الموظف بيشوف نفسه بس) */
 function paidFromOptions(all) {
   if (!ME) return {};
-  if (!isOwner() && !(all && DB.Users.length)) return { [ME.email]: `عهدتي (${ME.name})` };
+  if (!isOwner() && !(all && DB.Users.length)) return { [ME.email]: `عهدتي (${ME.name})`, ...Object.fromEntries((ME.custodyTo || []).map(u => [u.email, `عهدة ${u.name}`])) };
   return Object.fromEntries(DB.Users.filter(u => u.status === 'approved').map(u => [u.email, `عهدة ${u.name}${u.role ? ' — ' + u.role : ''}`]));
 }
 const holderName = email => email === ME?.email && !isOwner() ? ME.name : (DB.Users.find(u => u.email === email)?.name || DB.Custodies.find(c => c.holderEmail === email)?.holderName || email);
@@ -2165,6 +2179,8 @@ function custodyLines(db, email) {
     L.push({ date: t.collectedDate, kind: 'تحصيل من العميل', desc: `${projName(t.projectId)}${t.reportNote ? ' — ' + t.reportNote : ''}`, inn: n(t.collectedAmount), out: 0 }));
   (db.PaymentReports || []).filter(r => r.source === 'staff' && r.status === 'approved' && same(r.collectedBy)).forEach(r =>
     L.push({ date: r.date, kind: 'تحصيل من العميل', desc: `مستخلص رقم ${r.claimNo || ''}${r.payer ? ' — من ' + r.payer : ''}`, inn: n(r.amount), out: 0 }));
+  (db.CustodyTransfers || []).filter(t => t.status === 'accepted' && (same(t.fromEmail) || same(t.toEmail))).forEach(t => { const o = same(t.fromEmail);
+    L.push({ date: t.date, kind: o ? 'سلّم لزميل' : 'استلم من زميل', desc: `${o ? 'لـ ' + t.toName : 'من ' + t.fromName}${t.claimNo ? ' — مستخلص رقم ' + t.claimNo : ''}${t.note ? ' — ' + t.note : ''}`, inn: o ? 0 : n(t.amount), out: o ? n(t.amount) : 0 }); });
   (db.Rentals || []).filter(r => same(r.receivedBy) && n(r.received) > 0).forEach(r =>
     L.push({ date: r.date, kind: 'إيجار عدة', desc: `${r.item} — ${r.renter || ''}`, inn: n(r.received), out: 0 }));
   db.ClientPurchases.filter(r => r.status === 'collected' && same(r.collectedBy)).forEach(r =>
@@ -3018,6 +3034,66 @@ function applyPaymentResult(res) {
   (res.purchases || []).forEach(u => { DB.ClientPurchases = DB.ClientPurchases.map(r => r.id === u.id ? u : r); });
   if (res.claim) DB.Claims = (DB.Claims || []).map(c => c.id === res.claim.id ? res.claim : c);
 }
+const recentTransfers = () => (DB.CustodyTransfers || []).filter(t => t.status === 'pending' || (new Date() - new Date(t.respondedAt || t.createdAt)) / 864e5 <= 3);
+/* ---------- تسليم فلوس بين الزملاء: من عهدة لعهدة — بيتحسب لما المستلم يوافق، وصاحب الشركة بيوصله إشعار ---------- */
+const trBadge = t => t.status === 'accepted' ? `<span class="badge g">استلمها ${t.respondedAt ? dateAr(String(t.respondedAt).slice(0, 10)) : ''}</span>` : t.status === 'rejected' ? '<span class="badge r">رفض الاستلام</span>' : '<span class="badge a">مستني موافقة المستلم</span>';
+const trText = t => `${esc(t.fromName)} سلّم ${esc(t.toName)} <b>${money(t.amount)}</b>${t.claimNo ? ' — مستخلص رقم ' + esc(t.claimNo) : ''}${t.note ? ' — ' + esc(t.note) : ''}`;
+function transfersHTML() {
+  const L = (DB.CustodyTransfers || []).slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const inc = L.filter(t => t.status === 'pending' && t.toEmail === ME.email), rest = L.filter(t => !inc.includes(t)).slice(0, 6);
+  return `${inc.map(t => `<div class="alert b" style="margin-top:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span>🤝 ${dateAr(t.date)} — ${trText(t)} — <b>استلمتها؟</b></span>
+      <span><button class="btn sm" onclick="respondTransfer('${t.id}','accepted')">✓ استلمت</button> <button class="btn sm sec" onclick="respondTransfer('${t.id}','rejected')">✕ ماستلمتش</button></span></div>`).join('')}
+    ${rest.length ? `<div style="margin-top:8px">${rest.map(t => `<div class="small" style="padding:3px 0">🤝 ${dateAr(t.date)} — ${trText(t)} ${trBadge(t)}</div>`).join('')}</div>` : ''}`;
+}
+function openTransfer() {
+  const L = ME.custodyTo || [];
+  $('#modal-root').innerHTML = `<div class="modal-bg" onmousedown="if(event.target===this)$('#modal-root').innerHTML=''"><div class="modal" style="max-width:460px"><div class="mh"><h3>🤝 سلّمت فلوس لزميل</h3><button class="link gray" onclick="$('#modal-root').innerHTML=''">✕</button></div>
+    <div class="mb"><div class="form">
+      <label class="f full"><span>سلّمتها لمين *</span><select id="tr-to">${L.map(u => `<option value="${esc(u.email)}">${esc(u.name)}${u.role ? ' — ' + esc(u.role) : ''}</option>`).join('')}</select></label>
+      <label class="f"><span>المبلغ *</span><input id="tr-amt" type="number" inputmode="decimal"></label>
+      <label class="f"><span>التاريخ</span><input id="tr-d" type="date" value="${today()}"></label>
+      <label class="f full"><span>رقم المستخلص (لو الفلوس دي من مستخلص)</span><input id="tr-no" inputmode="numeric" placeholder="مثلاً 1"></label>
+      <label class="f full"><span>ملاحظة</span><input id="tr-n"></label>
+      <div id="tr-err" class="full"></div>
+      <p class="full small muted">المبلغ بيتخصم من عهدتك ويدخل عهدة زميلك أول ما هو يوافق إنه استلمه — وصاحب الشركة بيوصله إشعار.</p>
+      <div class="full" style="display:flex;justify-content:flex-end;gap:8px"><button class="btn sec" onclick="$('#modal-root').innerHTML=''">إلغاء</button><button class="btn" id="tr-go" onclick="submitTransfer()">إرسال</button></div>
+    </div></div></div></div>`;
+}
+async function submitTransfer() {
+  const amount = n($('#tr-amt').value);
+  if (!(amount > 0)) { $('#tr-err').innerHTML = '<div class="err">اكتب المبلغ</div>'; return; }
+  $('#tr-go').disabled = true;
+  try {
+    const rec = await apiPost({ action: 'sendTransfer', toEmail: $('#tr-to').value, amount, date: $('#tr-d').value, claimNo: $('#tr-no').value.trim().replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)), note: $('#tr-n').value });
+    (DB.CustodyTransfers = DB.CustodyTransfers || []).push(rec);
+    $('#modal-root').innerHTML = ''; toast('اتبعت — مستني زميلك يأكد إنه استلم'); render();
+  } catch (e) { $('#tr-err').innerHTML = `<div class="err">${esc(e.message)}</div>`; $('#tr-go').disabled = false; }
+}
+async function respondTransfer(id, decision) {
+  if (decision === 'rejected' && !confirm('متأكد إنك ماستلمتش الفلوس دي؟')) return;
+  try {
+    const rec = await apiPost({ action: 'respondTransfer', id, decision });
+    DB.CustodyTransfers = DB.CustodyTransfers.map(t => t.id === id ? rec : t);
+    if (!isOwner()) { try { const { me } = await apiGetAll(); if (me && me.custody) { ME.custody = withBal(me.custody); } } catch (e) { /* هتتحدث مع التحميل الجاي */ } }
+    toast(decision === 'accepted' ? 'اتسجل إنك استلمت ✓ ودخلت عهدتك' : 'اتسجل إنك ماستلمتش'); render();
+  } catch (e) { alert(e.message); }
+}
+SECTIONS.ctransfers = {
+  sheet: 'CustodyTransfers', title: 'تسليم فلوس بين الزملاء', add: '',
+  sub: 'لما مهندس أو مشرف أو محاسب يسلّم فلوس من عهدته لزميل — بتتحسب لما المستلم يوافق. اللي يقدر يسلّم لمين بتحدده من «المستخدمين» ← صلاحيات كل واحد',
+  fields: [],
+  columns: [
+    { k: 'date', label: 'التاريخ', fmt: r => dateAr(r.date) },
+    { k: 'fromName', label: 'من', fmt: r => `<b>${esc(r.fromName)}</b>` },
+    { k: 'toName', label: 'لـ', fmt: r => `<b>${esc(r.toName)}</b>` },
+    { k: 'amount', label: 'المبلغ', money: true },
+    { k: 'claimNo', label: 'المستخلص', fmt: r => r.claimNo ? 'رقم ' + esc(r.claimNo) : '' },
+    { k: 'status', label: 'الحالة', fmt: r => trBadge(r) + (r.note ? `<div class="small muted">${esc(r.note)}</div>` : '') }
+  ],
+  noAdd: true, noProjectFilter: true, noProjectReq: true,
+  extraActions: r => r.status === 'pending' ? `<button class="link" onclick="respondTransfer('${r.id}','accepted')">✓ تأكيد الاستلام</button>` : '',
+  sort: (a, b) => String(b.createdAt).localeCompare(String(a.createdAt))
+};
 /* ---------- تحصيل بمستخلص: أي حد في الشركة يكتب رقم المستخلص ويسجّل اللي استلمه من العميل ---------- */
 function collectClaimCard() {
   const mine = isOwner() ? [] : (DB.PaymentReports || []).filter(r => r.source === 'staff');
@@ -3571,9 +3647,11 @@ function demoLogin(role) { try { sessionStorage.setItem('demoRole', role); } cat
 function demoMe(db) {
   const role = demoRole();
   if (role === 'owner') return { isOwner: true, email: DEMO_OWNER, name: 'م. كريم عطا سعيد', role: 'صاحب الشركة', status: 'approved', sections: ENTRY_SHEETS, projects: ['*'] };
-  const u = db.Users.find(x => x.email === (role === 'eng' ? 'ahmed.eng@gmail.com' : 'mostafa.new@gmail.com'));
-  return { isOwner: false, email: u.email, name: u.name, role: u.role, status: u.status,
-    sections: String(u.sections || '').split(',').filter(Boolean), projects: String(u.projects || '').split(',').filter(Boolean) };
+  const u = db.Users.find(x => x.email === (role === 'eng' ? 'ahmed.eng@gmail.com' : role === 'mgr' ? 'mgr.demo@gmail.com' : 'mostafa.new@gmail.com'));
+  const ct = String(u.custodyTo || '').split(',').filter(Boolean);
+  return { isOwner: false, isManager: u.role === 'مدير', email: u.email, name: u.name, role: u.role, status: u.status,
+    sections: String(u.sections || '').split(',').filter(Boolean), projects: String(u.projects || '').split(',').filter(Boolean),
+    custodyTo: db.Users.filter(x => x.status === 'approved' && ct.includes(x.email) && x.email !== u.email).map(x => ({ email: x.email, name: x.name, role: x.role })) };
 }
 /** نفس فلترة السيرفر بالظبط */
 function demoGetAll() {
@@ -3584,7 +3662,7 @@ function demoGetAll() {
   const data = {}; SHEET_NAMES.forEach(s => data[s] = []);
   data.Projects = db.Projects.filter(p => ok(p.id) && !p.archived).map(p => ({ id: p.id, name: p.name, location: p.location, status: p.status, startDate: p.startDate }));
   data.Stages = db.Stages.filter(s => ok(s.projectId) && !db.Projects.some(p => p.id === s.projectId && p.archived)).map(s => ({ id: s.id, projectId: s.projectId, order: s.order, name: s.name, status: s.status, progress: s.progress }));
-  me.sections.forEach(sh => data[sh] = db[sh].filter(r => r.createdBy === me.email));
+  me.sections.forEach(sh => data[sh] = db[sh].filter(r => me.isManager ? (!r.projectId || ok(r.projectId)) : r.createdBy === me.email));
   const can = sh => me.sections.includes(sh) || (sh === 'MixDesigns' && me.sections.includes('MaterialsGuide'));
   SHARED_SHEETS.forEach(sh => { if (can(sh)) data[sh] = db[sh].filter(r => !r.projectId || ok(r.projectId)); });
   if (me.sections.includes('Custodies')) data.Users = db.Users.filter(u => u.status === 'approved').map(u => ({ id: u.id, email: u.email, name: u.name, role: u.role, status: u.status }));
@@ -3592,6 +3670,7 @@ function demoGetAll() {
   data.EditRequests = db.EditRequests.filter(q => q.createdBy === me.email);
   data.Custodies = db.Custodies.filter(c => c.holderEmail === me.email || c.createdBy === me.email);
   data.PaymentReports = (db.PaymentReports || []).filter(r => r.source === 'staff' && r.collectedBy === me.email);
+  data.CustodyTransfers = (db.CustodyTransfers || []).filter(t => t.fromEmail === me.email || t.toEmail === me.email);
   data.CollectionTasks = db.CollectionTasks.filter(t => t.assigneeEmail === me.email).map(t => { const p = db.Projects.find(x => x.id === t.projectId) || {}; return { ...t, clientName: p.client || '', clientPhone: p.clientPhone || '' }; });
   return { me, data: JSON.parse(JSON.stringify(data)) };
 }
@@ -3789,6 +3868,19 @@ function demoPost(b) {
     const claim = { id: uuid(), no, purchasesPart: pp, stagesPart: r2(amt - pp), projectId: b.projectId, date: today(), kind: b.kind, title: b.title, rows: JSON.stringify(b.rows || []), amount: r2(n(b.amount)), photos: (b.photos || []).join('|'), note: b.note || '', status: 'open', paidAt: '', createdBy: me.email, createdAt: now, updatedAt: now };
     db.Claims.push(claim); lsSet('demoDB4', db); return JSON.parse(JSON.stringify({ claim, replaced }));
   }
+  if (b.action === 'sendTransfer') {
+    const to = db.Users.find(u => u.email === b.toEmail && u.status === 'approved');
+    if (me.isOwner || !to || !(me.custodyTo || []).some(u => u.email === b.toEmail)) throw new Error('مش مسموح لك تسلّم فلوس للشخص ده');
+    if (!(n(b.amount) > 0)) throw new Error('اكتب المبلغ');
+    db.CustodyTransfers = db.CustodyTransfers || [];
+    const t = { id: uuid(), date: b.date || today(), fromEmail: me.email, fromName: me.name, toEmail: to.email, toName: to.name, amount: r2(n(b.amount)), claimNo: b.claimNo || '', note: b.note || '', status: 'pending', respondedAt: '', createdBy: me.email, createdAt: now, updatedAt: now };
+    db.CustodyTransfers.push(t); lsSet('demoDB4', db); return JSON.parse(JSON.stringify(t));
+  }
+  if (b.action === 'respondTransfer') {
+    const t = (db.CustodyTransfers || []).find(x => x.id === b.id); if (!t || t.status !== 'pending') throw new Error('اتردّ عليه قبل كده');
+    if (!me.isOwner && t.toEmail !== me.email) throw new Error('المستلم بس هو اللي يوافق');
+    Object.assign(t, { status: b.decision, respondedAt: now, updatedAt: now }); lsSet('demoDB4', db); return JSON.parse(JSON.stringify(t));
+  }
   if (b.action === 'claimLookup') {
     const c = (db.Claims || []).find(x => String(x.no) === String(b.no).trim()); if (!c) throw new Error('مفيش مستخلص بالرقم ده');
     const p = db.Projects.find(x => x.id === c.projectId) || {};
@@ -3882,7 +3974,7 @@ function demoPost(b) {
   }
   if (b.action === 'addUser') {
     if (db.Users.some(u => u.email === b.data.username) || b.data.username === 'karim') throw new Error('اسم المستخدم ده موجود قبل كده');
-    const out = { id: uuid(), email: b.data.username, name: b.data.name, role: b.data.role, status: 'approved', sections: b.data.sections.join(','), projects: b.data.projects.join(','), createdAt: now };
+    const out = { id: uuid(), email: b.data.username, name: b.data.name, role: b.data.role, status: 'approved', sections: b.data.sections.join(','), projects: b.data.projects.join(','), custodyTo: (b.data.custodyTo || []).join(','), createdAt: now };
     db.Users.push(out); lsSet('demoDB4', db); return out;
   }
   if (b.action === 'add') { out = { ...b.data, id: uuid(), createdBy: me.email, createdAt: now, updatedAt: now };
@@ -3904,7 +3996,7 @@ function demoPost(b) {
   }
   else if (b.action === 'setUser') {
     const i = db.Users.findIndex(u => u.id === b.id); const d = { ...b.data };
-    if (Array.isArray(d.sections)) d.sections = d.sections.join(','); if (Array.isArray(d.projects)) d.projects = d.projects.join(',');
+    if (Array.isArray(d.sections)) d.sections = d.sections.join(','); if (Array.isArray(d.projects)) d.projects = d.projects.join(','); if (Array.isArray(d.custodyTo)) d.custodyTo = d.custodyTo.join(',');
     out = db.Users[i] = { ...db.Users[i], ...d, updatedAt: now };
   }
   else if (b.action === 'update') { const i = db[b.sheet].findIndex(r => r.id === b.id); if (i < 0) throw new Error('السجل غير موجود'); out = db[b.sheet][i] = { ...db[b.sheet][i], ...b.data, updatedAt: now }; }
@@ -3945,7 +4037,8 @@ function demoSeed() {
   s1.forEach((x, i) => { if (!x.price) { x.price = 40000 + i * 5000; x.budget = x.budget || 30000 + i * 4000; } });
   db.Stages = [...s1, ...s2];
   db.Users = [
-    { id: uuid(), email: 'ahmed.eng@gmail.com', name: 'م. أحمد سمير', role: 'مهندس', status: 'approved', sections: 'DailyReports,Labor,Concrete,MaterialsGuide,DailyExpenses', projects: p1, createdAt: new Date().toISOString() },
+    { id: uuid(), email: 'ahmed.eng@gmail.com', name: 'م. أحمد سمير', role: 'مهندس', status: 'approved', sections: 'DailyReports,Labor,Concrete,MaterialsGuide,DailyExpenses', projects: p1, custodyTo: 'mgr.demo@gmail.com', createdAt: new Date().toISOString() },
+    { id: uuid(), email: 'mgr.demo@gmail.com', name: 'أ. سامح (مدير)', role: 'مدير', status: 'approved', sections: 'DailyReports,Labor,Concrete,MaterialsGuide,DailyExpenses,ToolsAndWood,ClientPurchases,ClientPayments', projects: '*', custodyTo: '', createdAt: new Date().toISOString() },
     { id: uuid(), email: 'mostafa.new@gmail.com', name: 'مصطفى عادل', role: '', status: 'pending', sections: '', projects: '', createdAt: new Date().toISOString() }
   ];
   SHEETS_WITH_BY.forEach(sh => (db[sh] ||= []).forEach(r => r.createdBy = DEMO_OWNER));
