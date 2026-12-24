@@ -399,6 +399,31 @@ const isMgr = () => !!(ME && !ME.isOwner && ME.isManager);
 const canReview = () => isOwner() || isMgr();
 /** خزنة الشركة بتظهر لصاحب الشركة واللي متعلّم عنده «تظهر عنده خزنة الشركة» بس */
 const canSafe = () => !!(ME && (ME.isOwner || ME.safeAccess));
+/** تنبيهات المدير: من البيانات اللي بتوصله بس (من غير المديونيات وحسابات الشركة) — نفس شكل تنبيهات صاحب الشركة */
+function mgrAlerts() {
+  if (!isMgr()) return [];
+  const A = [];
+  if (pendingRequests().length) A.push(['r', `📝 في ${pendingRequests().length} طلب تعديل/حذف من الموظفين مستني ردك`, 'requests']);
+  const wp = ME.sections.some(sh => WORKER_SHEETS.includes(sh)) ? workerPayables() : [];
+  const wLate = wp.filter(p => p.dueDate && p.dueDate <= today());
+  if (wLate.length) A.push(['r', `👷 في ${new Set(wLate.map(p => p.payee)).size} عامل ليهم فلوس ميعادها جه أو عدّى (${money(sum(wLate, 'remaining'))})`, 'wdebts']);
+  if (wp.length) A.push(['a', `👷 مستحقات العمال: ${money(sum(wp, 'remaining'))} لـ ${new Set(wp.map(p => p.payee)).size} اسم`, 'wdebts']);
+  const inc = (DB.CustodyTransfers || []).filter(t => t.status === 'pending' && t.toEmail === ME.email);
+  if (inc.length) A.push(['a', `🤝 في ${inc.length} تسليم فلوس ليك من زملاءك مستني تأكيدك (${money(sum(inc, 'amount'))})`, 'dashboard']);
+  const lateC = (DB.CollectionTasks || []).filter(t => t.status === 'open' && t.dueDate && t.dueDate < today());
+  if (lateC.length) A.push(['r', `في ${lateC.length} تكليف تحصيل عدّى ميعاده ولسه ما اتحصّلش`, 'dashboard']);
+  if (ME.sections.includes('ClientPurchases')) {
+    const pendP = DB.ClientPurchases.filter(r => r.approval === 'pending');
+    if (pendP.length) A.push(['b', `في ${pendP.length} مشتريات لحساب العميل مستنية موافقة صاحب الشركة (${money(sum(pendP, 'cost'))})`, 'purchases']);
+    activeProjects().forEach(p => {
+      const pend = DB.ClientPurchases.filter(r => r.projectId === p.id && r.status !== 'collected' && r.approval !== 'pending');
+      if (pend.length) A.push(['a', `مشتريات لحساب العميل لم تُحصّل في «${p.name}»: ${pend.length} بند بقيمة ${money(sum(pend, 'cost'))}`, 'purchases', p.id]);
+    });
+  }
+  return A;
+}
+const alertsCard = A => `<div class="card"><h3>التنبيهات (${A.length})</h3>
+  ${A.length ? A.map(([c, txt, tab, pid, act]) => `<div class="alert ${c}" style="cursor:pointer" onclick="${act || `${pid ? `getF('${tab}').projectId='${pid}';` : ''}go('${tab}')`}">${esc(txt)}</div>`).join('') : '<div class="muted small">لا توجد تنبيهات ✓</div>'}</div>`;
 /** للي مش مسموح له: أي ذكر للخزنة في بياناته بيظهر «الشركة» */
 const safeTxt = t => canSafe() ? t : String(t ?? '').replace(/خزينة الشركة|خزنة الشركة|الخزينة|الخزنة/g, 'الشركة');
 /** اختيار «خزينة الشركة» في «اتدفع من» و«الفلوس مع مين»: بيظهر للمسموح له بس — وفي تعديل سجل كان من غير عهدة بيظهر «من غير عهدة» عشان مايتغيرش */
@@ -1521,11 +1546,11 @@ function getF(id) { return FILTERS[id] ||= { projectId: '', from: '', to: '', q:
 
 function visibleTabs() {
   if (isOwner()) return [...TABS, ['requests', 'طلبات التعديل'], ['users', 'المستخدمين']];
-  return [['dashboard', 'الرئيسية'], ...(isMgr() ? [['requests', 'طلبات التعديل']] : []), ...TABS.filter(([id]) => ME && Object.keys(SHEET_SECTION).some(sh => (SHEET_SECTION[sh] === id || (['transfers', 'maint', 'stock', 'rentin'].includes(id) && sh === 'ToolsAndWood')) && canSheet(sh)))];
+  return [['dashboard', 'الرئيسية'], ...(isMgr() ? [['requests', 'طلبات التعديل']] : []), ...(isMgr() && ME.sections.some(sh => WORKER_SHEETS.includes(sh)) ? [['wdebts', 'مستحقات العمال']] : []), ...TABS.filter(([id]) => ME && Object.keys(SHEET_SECTION).some(sh => (SHEET_SECTION[sh] === id || (['transfers', 'maint', 'stock', 'rentin'].includes(id) && sh === 'ToolsAndWood')) && canSheet(sh)))];
 }
 const tabAllowed = id => visibleTabs().some(([t]) => t === id);
 const TAB_GROUPS = [
-  ['main', '🏠 الرئيسية', ['dashboard', 'debts']],
+  ['main', '🏠 الرئيسية', ['dashboard', 'debts', 'wdebts']],
   ['proj', '🏗 المشاريع', ['projects', 'stages', 'reports', 'payments', 'claims', 'payreports', 'collections', 'purchases']],
   ['exp', '👷 المصروفات', ['labor', 'concrete', 'daily', 'materials', 'mixes', 'tools']],
   ['move', '🧰 العدة', ['stock', 'transfers', 'maint', 'rentin', 'rentout']],
@@ -1567,10 +1592,11 @@ function render() {
   $('#sys-btn').style.display = isOwner() ? '' : 'none';
   const banner = DEMO ? `<div class="demo">⚠ وضع تجريبي: البيانات محفوظة في هذا المتصفح فقط. ضع رابط الـ Web App في المتغير <b>API_URL</b> أعلى الملف للربط بـ Google Sheets.</div>` : '';
   const view = !isOwner() && CURRENT === 'dashboard' ? homeView()
-    : CURRENT === 'dashboard' ? dashboardView() : CURRENT === 'debts' ? debtsView() : CURRENT === 'users' ? usersView() : CURRENT === 'requests' ? requestsView() : sectionView(CURRENT);
+    : CURRENT === 'dashboard' ? dashboardView() : CURRENT === 'debts' ? debtsView() : CURRENT === 'users' ? usersView() : CURRENT === 'requests' ? requestsView() : CURRENT === 'wdebts' ? workerDebtsView() : sectionView(CURRENT);
   $('#app').innerHTML = banner + view;
   const nRem = isOwner() ? reminders().length + pendingUsers().length + pendingRequests().length + pendingCustody().length + DB.CollectionTasks.filter(t => t.status === 'reported').length + stagesAwaitingClaim().length + DB.ClientPurchases.filter(r => r.approval === 'pending').length + DB.PaymentReports.filter(r => r.status === 'pending').length + (DB.CustodyTransfers || []).filter(t => t.status === 'pending').length
-    : (DB.CustodyTransfers || []).filter(t => t.status === 'pending' && t.toEmail === ME.email).length + (isMgr() ? pendingRequests().length : 0);
+    : isMgr() ? mgrAlerts().filter(x => x[0] === 'r' || x[2] === 'dashboard').length   // الجرس للحاجات اللي محتاجة تصرف بس
+    : (DB.CustodyTransfers || []).filter(t => t.status === 'pending' && t.toEmail === ME.email).length;
   $('#bell-n').textContent = nRem || '';
   $('#bell').classList.toggle('hot', nRem > 0);
   afterRender();
@@ -2117,7 +2143,7 @@ function homeView() {
     <div class="ph"><div><h2>أهلاً ${esc(ME.name)}</h2><p>${esc(ME.role || 'موظف')} — ${esc(ME.email)}</p></div><button class="btn sec" onclick="openChangePassword()">🔑 تغيير كلمة المرور</button></div>
     <div class="card"><h3>سجّل جديد</h3>
       <div class="quick">${ME.sections.map(sh => `<button class="btn" onclick="go('${SHEET_SECTION[sh]}');openForm('${SHEET_SECTION[sh]}')">+ ${SHEET_LABEL[sh]}</button>`).join('') || '<span class="muted">لسه ما اتحددلكش أقسام</span>'}</div></div>
-    ${isMgr() && pendingRequests().length ? `<div class="alert r" style="cursor:pointer" onclick="go('requests')">📝 في ${pendingRequests().length} طلب تعديل/حذف من الموظفين مستني ردك ←</div>` : ''}
+    ${isMgr() ? alertsCard(mgrAlerts()) : ''}
     ${myCollectionsCard()}
     ${collectClaimCard()}
     ${ME.custody ? `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">عهدتي</h3><span>${ME.safeAccess ? `<button class="btn sm" onclick="openForm('custody')">💵 سلّمت فلوس لخزنة الشركة</button>` : ''}${(ME.custodyTo || []).length ? ' <button class="btn sm" onclick="openTransfer()">🤝 سلّمت فلوس لزميل</button>' : ''}${ME.custody.length > 8 ? ' <button class="link" onclick="openMyStatement()">الكشف كامل ←</button>' : ''}</span></div>
@@ -2436,6 +2462,45 @@ function recPayables(sheet, r) {
 const PAY_SHEETS = ['Labor', 'Concrete', 'ToolsAndWood', 'ClientPurchases', 'MaterialsGuide'];
 const allPayables = () => PAY_SHEETS.flatMap(sh => DB[sh].flatMap(r => recPayables(sh, r)));
 const openPayables = () => allPayables().filter(p => p.remaining > 0.009);
+/** مستحقات العمال (اليوميات وأفراد الصبة) — بتظهر للمدير من غير باقي المديونيات وحسابات الشركة */
+const WORKER_SHEETS = ['Labor', 'Concrete'];
+const workerPayables = () => WORKER_SHEETS.flatMap(sh => (DB[sh] || []).flatMap(r => recPayables(sh, r))).filter(p => p.remaining > 0.009);
+function workerDebtsView() {
+  const f = getF('wdebts'), t = today();
+  let items = workerPayables();
+  if (f.projectId) items = items.filter(p => p.projectId === f.projectId);
+  if (f.q) items = items.filter(p => p.payee.includes(f.q.trim()) || p.desc.includes(f.q.trim()));
+  const groups = {};
+  items.forEach(p => {
+    const g = groups[p.payee] ||= { payee: p.payee, kinds: new Set(), items: [], due: 0, paid: 0, remaining: 0, next: '' };
+    g.kinds.add(p.kind); g.items.push(p); g.due += p.due; g.paid += p.paid; g.remaining += p.remaining;
+    if (p.dueDate && (!g.next || p.dueDate < g.next)) g.next = p.dueDate;
+  });
+  const list = Object.values(groups).sort((a, b) => b.remaining - a.remaining);
+  const total = sum(items, 'remaining');
+  return `
+    <div class="ph"><div><h2>مستحقات العمال</h2><p>الباقي للعمال والصنايعية من اليوميات والصبات — السداد بيتعمل من صاحب الشركة أو من «تعديل» السجل وكتابة المدفوع</p></div></div>
+    <div class="kpis">
+      <div class="kpi"><div class="l">إجمالي الباقي للعمال</div><div class="v num bad">${money(total)}</div><div class="h">${list.length} اسم</div></div>
+      <div class="kpi"><div class="l">متأخر عن موعده</div><div class="v num bad">${money(sum(items.filter(p => p.dueDate && p.dueDate < t), 'remaining'))}</div></div>
+    </div>
+    <div class="card">
+      <div class="filters">
+        <select onchange="getF('wdebts').projectId=this.value;render()">${projOpts(f.projectId)}</select>
+        <input placeholder="بحث بالاسم..." value="${esc(f.q || '')}" onchange="getF('wdebts').q=this.value;render()">
+        <button class="btn sec" onclick="FILTERS.wdebts=null;render()">مسح الفلاتر</button>
+      </div>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>الاسم</th><th>الباقي</th><th>الشغلانة</th><th>المستحق</th><th>وصله</th><th>البنود</th></tr></thead>
+        <tbody>${list.map(g => `<tr>
+          <td><b>${esc(g.payee)}</b></td><td class="num bad"><b>${money(g.remaining, false)}</b></td>
+          <td class="small">${esc([...g.kinds].join('، '))}</td>
+          <td class="num">${money(g.due, false)}</td><td class="num good">${money(g.paid, false)}</td>
+          <td class="small"><details><summary>${g.items.length} بند</summary>${g.items.sort((a, b) => String(b.date).localeCompare(String(a.date))).map(p => `<div>${dateAr(p.date)} — ${esc(projName(p.projectId) || '')} — ${esc(p.desc)} — باقي <b>${money(p.remaining, false)}</b>${p.dueDate ? ` (موعده ${dateAr(p.dueDate)})` : ''}</div>`).join('')}</details></td></tr>`).join('')}</tbody>
+        ${list.length ? `<tfoot><tr><td>الإجمالي</td><td class="num">${money(total, false)}</td><td></td><td class="num">${money(sum(list, 'due'), false)}</td><td class="num">${money(sum(list, 'paid'), false)}</td><td></td></tr></tfoot>` : ''}
+      </table>${list.length ? '' : '<div class="empty">مفيش مستحقات للعمال ✓</div>'}</div>
+    </div>`;
+}
 function remainTag(r, sheet) {
   const rem = r2(sum(recPayables(sheet, r), 'remaining'));
   return rem > 0.009 ? `<div class="small bad">باقي ${money(rem, false)}</div>` : '';
